@@ -58,7 +58,7 @@ systemd_service_details() {
   return 0
 }
 services_table() {
-  q() { printf '"%s"' "$(printf '%s' "$1" | sed 's/"/""/g')"; }
+  q() { csvq "$1"; }
   echo "unit,manager,load,active,sub,unit_file_state,main_pid,active_since,user,exec_start,binary,binary_sha256,binary_package,unit_file,unit_file_mtime,unit_file_ctime,unit_file_btime,enabled_link,enabled_link_time,unit_file_package,dropins,origin"
   d="$C0F_OUT/09_services/services-detail"
   if [ -d "$d" ] && ls "$d"/*.show.txt >/dev/null 2>&1; then
@@ -95,9 +95,9 @@ packages_list() {
   n=0
   if [ -f /var/lib/dpkg/status ]; then n=1
     { printf 'package\tversion\tarch\tstatus\tinstall_time_utc(list file mtime)\tmaintainer\n'
-      awk 'BEGIN{RS=""; FS="\n"} {p=v=a=s=m=""; for(i=1;i<=NF;i++){ if($i~/^Package: /)p=substr($i,10); else if($i~/^Version: /)v=substr($i,10); else if($i~/^Architecture: /)a=substr($i,15); else if($i~/^Status: /)s=substr($i,9); else if($i~/^Maintainer: /)m=substr($i,13)} if(p!="") print p"\t"v"\t"a"\t"s"\t"m}' /var/lib/dpkg/status |
+      awk 'BEGIN{RS=""; FS="\n"} {p=v=a=s=m=""; for(i=1;i<=NF;i++){ if($i~/^Package: /)p=substr($i,10); else if($i~/^Version: /)v=substr($i,10); else if($i~/^Architecture: /)a=substr($i,15); else if($i~/^Status: /)s=substr($i,9); else if($i~/^Maintainer: /)m=substr($i,13)} if(p!="") print p"\t"(v==""?"-":v)"\t"(a==""?"-":a)"\t"(s==""?"-":s)"\t"(m==""?"-":m)}' /var/lib/dpkg/status |
       while IFS="$TAB" read -r p v a s m; do l=/var/lib/dpkg/info/$p.list; [ -f "$l" ] || l=/var/lib/dpkg/info/$p:$a.list
-        t=$( [ -f "$l" ] && date -u -r "$l" +%FT%TZ ); printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$v" "$a" "$s" "$t" "$m"; done; } > "$ITEM_OUT/dpkg-installed.tsv"
+        t=$( [ -f "$l" ] && date -u -r "$l" +%FT%TZ ); printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$v" "$a" "$s" "${t:--}" "$m"; done; } > "$ITEM_OUT/dpkg-installed.tsv"
     awk -F'\t' 'NR>1 && $4 ~ /deinstall|config-files/' "$ITEM_OUT/dpkg-installed.tsv" > "$ITEM_OUT/dpkg-removed-config-left.tsv"
     has apt && srv apt list --installed > "$ITEM_OUT/apt-list-installed.txt" 2>/dev/null
   fi
@@ -124,7 +124,7 @@ packages_list() {
   [ $n = 0 ] && return 12; return 0
 }
 software_table() {
-  q() { printf '"%s"' "$(printf '%s' "$1" | sed 's/"/""/g')"; }
+  q() { csvq "$1"; }
   P="$C0F_OUT/10_software/packages"
   echo "name,version,arch,manager,install_time_utc,how_installed,source,installed_by_or_command"
   # apt history: last Requested-By / Commandline per package

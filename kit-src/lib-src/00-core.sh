@@ -8,7 +8,10 @@
 
 [ -n "$C0F_BLOCKED_SH" ] && [ -f "$C0F_BLOCKED_SH" ] && . "$C0F_BLOCKED_SH"
 SRV_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
-TAB=$(printf '\t')
+TAB=$(printf '\t'); CR=$(printf '\r'); US=$(printf '\037')   # US: field separator for data that may hold empty fields (TAB is IFS whitespace: empty fields would collapse)
+# CSV text cell: double the quotes; a cell starting with = + - @ TAB or CR gets a leading ' so a spreadsheet
+# shows it as text instead of running it as a formula (CSV/formula injection).
+csvq() { _v=$1; case "$_v" in -) ;; [=+@-]*|"$TAB"*|"$CR"*) _v="'$_v";; esac; printf '"%s"' "$(printf '%s' "$_v" | sed 's/"/""/g')"; }
 
 # ---- server programs (UNTRUSTED_TOOL) --------------------------------------------------------------
 srv_path() {
@@ -51,7 +54,7 @@ copied_since() { [ -f "$ITEM_META" ] || return 1; awk -F'\t' -v n="$1" 'NR>n && 
 # ---- users / homes -----------------------------------------------------------------------------------
 # each_home: "user<TAB>uid<TAB>home<TAB>shell" for every passwd entry whose home is an existing folder (root first, homes de-duplicated)
 each_home() {
-  awk -F: '{print $1"\t"$3"\t"$6"\t"$7}' /etc/passwd 2>/dev/null | while IFS="$TAB" read -r u id h s; do
+  awk -F: '{h=($6=="")?"-":$6; s=($7=="")?"-":$7; print $1"\t"$3"\t"h"\t"s}' /etc/passwd 2>/dev/null | while IFS="$TAB" read -r u id h s; do
     case "$h" in ""|/|/nonexistent|/dev/null|/var/empty|/proc|/sys|/bin|/sbin|/usr/sbin|/usr/bin) continue;; esac
     [ -d "$h" ] && printf '%s\t%s\t%s\t%s\n' "$u" "$id" "$h" "$s"
   done | awk -F'\t' '!seen[$3]++'

@@ -44,7 +44,13 @@ nfs_state() {
   n=0
   [ -r /proc/fs/nfsd/exports ] && { cat /proc/fs/nfsd/exports > "$ITEM_OUT/nfsd-exports.txt"; n=1; }
   has exportfs && { srv exportfs -v > "$ITEM_OUT/exportfs.txt" 2>&1; n=1; }
-  has showmount && { srv showmount -e localhost > "$ITEM_OUT/showmount-e.txt" 2>&1; srv showmount -a localhost > "$ITEM_OUT/showmount-a.txt" 2>&1; n=1; }
+  # showmount waits 60 s per call when no RPC service answers (two calls = item timeout): ask only when rpcbind (111) or nfsd (2049) listens
+  if has showmount; then
+    if grep -qE '^ *[0-9]+: [0-9A-F]+:(006F|0801) [0-9A-F]+:0000 0A ' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+      srv showmount -e localhost > "$ITEM_OUT/showmount-e.txt" 2>&1; srv showmount -a localhost > "$ITEM_OUT/showmount-a.txt" 2>&1
+    else echo "showmount not run: no rpcbind (tcp 111) or nfsd (tcp 2049) is listening on this host" > "$ITEM_OUT/showmount-skipped.txt"; fi
+    n=1
+  fi
   has nfsstat && { srv nfsstat -a > "$ITEM_OUT/nfsstat.txt" 2>&1; n=1; }
   grep -E ' (nfs|nfs4|cifs|smb3|sshfs|fuse.sshfs|glusterfs|ceph|9p) ' /proc/mounts > "$ITEM_OUT/network-mounts.txt" 2>/dev/null && n=1 || rm -f "${ITEM_OUT:?}/network-mounts.txt"
   has smbstatus && { srv smbstatus > "$ITEM_OUT/smbstatus.txt" 2>&1; n=1; }

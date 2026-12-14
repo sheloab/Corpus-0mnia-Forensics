@@ -15,10 +15,10 @@ for A in x86_64 aarch64 armv7; do
              armv7) D=armhf; K8=arm; Z=arm; J=armhf; AV=;; esac
   B=$K/bin/$A; mkdir -p $B $X/$A
   cp -pR $W/build/out/$A/. $B/
-  tar -xzf $OFF/docker-29.9.3-$D.tgz -C $X/$A docker/docker docker/ctr docker/runc
+  tar -xzf $OFF/docker-29.10.2-$D.tgz -C $X/$A docker/docker docker/ctr docker/runc
   cp $X/$A/docker/docker $X/$A/docker/ctr $X/$A/docker/runc $B/
-  tar -xJf $OFF/7z2605-linux-$Z.tar.xz -C $X/$A 7zzs License.txt; cp $X/$A/7zzs $B/
-  cp $OFF/kubectl-1.37.2-$K8 $B/kubectl
+  tar -xJf $OFF/7z2606-linux-$Z.tar.xz -C $X/$A 7zzs License.txt; cp $X/$A/7zzs $B/
+  cp $OFF/kubectl-1.37.4-$K8 $B/kubectl
   cp $OFF/jq-1.8.2-linux-$J $B/jq
   [ -f $OFF/crictl-v1.37.0-linux-$K8.tar.gz ] && { tar -xzf $OFF/crictl-v1.37.0-linux-$K8.tar.gz -C $X/$A crictl; cp $X/$A/crictl $B/; }
   [ -n "$AV" ] && cp $OFF/avml-0.21.0-$AV $B/avml

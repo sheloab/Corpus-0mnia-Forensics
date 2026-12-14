@@ -32,14 +32,15 @@ s https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linu
 s https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12.tar.gz minisig
 # --- official prebuilt static binaries ---
 mkdir -p bin-official
-for a in x86_64 aarch64 armhf; do get https://download.docker.com/linux/static/stable/$a/docker-29.9.3.tgz bin-official/docker-29.9.3-$a.tgz; done
-for a in amd64 arm64 arm; do get https://dl.k8s.io/release/v1.37.2/bin/linux/$a/kubectl bin-official/kubectl-1.37.2-$a; get https://dl.k8s.io/release/v1.37.2/bin/linux/$a/kubectl.sha256 bin-official/kubectl-1.37.2-$a.sha256
+for a in x86_64 aarch64 armhf; do get https://download.docker.com/linux/static/stable/$a/docker-29.10.2.tgz bin-official/docker-29.10.2-$a.tgz; done
+for a in amd64 arm64 arm; do get https://dl.k8s.io/release/v1.37.4/bin/linux/$a/kubectl bin-official/kubectl-1.37.4-$a; get https://dl.k8s.io/release/v1.37.4/bin/linux/$a/kubectl.sha256 bin-official/kubectl-1.37.4-$a.sha256
   get https://github.com/kubernetes-sigs/cri-tools/releases/download/v1.37.0/crictl-v1.37.0-linux-$a.tar.gz bin-official/crictl-v1.37.0-linux-$a.tar.gz
   get https://github.com/kubernetes-sigs/cri-tools/releases/download/v1.37.0/crictl-v1.37.0-linux-$a.tar.gz.sha256 bin-official/crictl-v1.37.0-linux-$a.tar.gz.sha256; done
 for a in amd64 arm64 armhf; do get https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-$a bin-official/jq-1.8.2-linux-$a; done
 get https://github.com/jqlang/jq/releases/download/jq-1.8.2/sha256sum.txt bin-official/jq-1.8.2-sha256sum.txt
 for f in avml avml-aarch64 avml-armv6b; do get https://github.com/microsoft/avml/releases/download/v0.21.0/$f bin-official/avml-0.21.0-$f; done
-for a in x64 arm64 arm; do get https://github.com/ip7z/7zip/releases/download/26.05/7z2605-linux-$a.tar.xz bin-official/7z2605-linux-$a.tar.xz; done
+for a in x64 arm64 arm; do get https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-$a.tar.xz bin-official/7z2606-linux-$a.tar.xz; done
+get https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz src/7z2606-src.tar.xz
 # --- more sources ---
 s https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz sig
 get https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.xz src/e2fsprogs-1.47.4.tar.xz

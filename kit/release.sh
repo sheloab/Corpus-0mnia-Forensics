@@ -29,7 +29,7 @@ T=$OUT/.tp; mkdir -p "$T/C0F-$V-third-party-sources/upstream" "$T/C0F-$V-third-p
 S=$T/C0F-$V-third-party-sources
 # every upstream source archive the kit was built from (toolchain and the prebuilt minisign excluded: not shipped)
 awk '{print $2}' "$R/SHA256SUMS.sources" | grep -vE '^(zig-|minisign-0\.12-linux)' | while read -r f; do cp "$R/src/$f" "$S/upstream/"; done
-cp "$R/src/7z2605-src.tar.xz" "$S/upstream/"
+cp "$R/src/7z2606-src.tar.xz" "$S/upstream/"
 cp "$R"/sig/* "$S/signatures/"; cp -R "$R/keys" "$S/upstream-signing-keys"
 ( cd "$S/upstream" && sha256sum * > ../SHA256SUMS.upstream )
 mkdir -p "$S/c0f-build"
@@ -41,7 +41,7 @@ C0F $V - third-party source code
 
 upstream/                 the exact, unmodified source archives used to build the programs in bin/ of the kit
                           (SHA256SUMS.upstream; the same hashes are in BUILDINFO.txt of the kit), including
-                          chkrootkit 0.58b + the Debian 0.58b-5 patch set and 7-Zip 26.05 (7zzs, LGPL-2.1)
+                          chkrootkit 0.58b + the Debian 0.58b-5 patch set and 7-Zip 26.06 (7zzs, LGPL-2.1)
 signatures/               the upstream signatures/checksums used to verify them
 upstream-signing-keys/    the upstream OpenPGP keys
 c0f-build/                C0F build scripts, patches (patches/: BusyBox ash read fix; chkrootkit utmp shim) and C0F helper

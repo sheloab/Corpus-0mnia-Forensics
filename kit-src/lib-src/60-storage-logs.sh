@@ -196,20 +196,77 @@ log_gap_check() {
   return 0
 }
 auth_summary() {
-  files=$(ls /var/log/auth.log* /var/log/secure* 2>/dev/null)
-  cat_auth() {
-    if [ -n "$files" ]; then for f in $files; do case "$f" in *.gz) zcat "$f";; *) cat "$f";; esac; done 2>/dev/null
-    elif has journalctl; then srv journalctl --no-pager -o short-iso _COMM=sshd + _COMM=sudo + _COMM=su + _COMM=login + _COMM=useradd + _COMM=usermod + _COMM=passwd 2>/dev/null
-    fi
+  # Sources: every auth.log*/secure* file (oldest first) plus journal entries that fall OUTSIDE the time range of
+  # those files (journal-only systems, wiped or stopped syslog). Every line gets a UTC epoch (time_basis says how).
+  awk_n="$C0F_TMP/authnorm.awk"; awk_f="$C0F_TMP/authfail.awk"
+  cat > "$awk_n" <<'EOA'
+BEGIN{ split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",M," "); for(i=1;i<=12;i++) mi[M[i]]=i
+  so=(substr(off,1,1)=="-")?-1:1; offs=so*(substr(off,2,2)*3600+substr(off,4,2)*60) }
+{ ep="-"; b="unknown"
+  if ($1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) {
+    s=$1; e=mktime(substr(s,1,4)" "substr(s,6,2)" "substr(s,9,2)" "substr(s,12,2)" "substr(s,15,2)" "substr(s,18,2))
+    z=substr(s,20); sub(/^[.,][0-9]+/,"",z)
+    if (z=="Z") { zo=0; b="log-offset" }
+    else if (z ~ /^[+-][0-9][0-9]:?[0-9][0-9]$/) { gsub(":","",z); zo=((substr(z,1,1)=="-")?-1:1)*(substr(z,2,2)*3600+substr(z,4,2)*60); b="log-offset" }
+    else { zo=offs; b="server-offset-assumed" }
+    ep=e-zo
+  } else if (($1 in mi) && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) {
+    y=yr; if (mi[$1]>mo+0) y=yr-1
+    ep=mktime(y" "mi[$1]" "$2" "substr($3,1,2)" "substr($3,4,2)" "substr($3,7,2))-offs; b="server-offset-assumed"
   }
-  cat_auth > "$C0F_TMP/auth.all"
-  [ -s "$C0F_TMP/auth.all" ] || { echo "no authentication log found"; return 11; }
+  if (keep=="outside" && ep!="-" && lo!="" && ep+0>=lo+0 && ep+0<=hi+0) next
+  gsub(/\t/," "); print ep"\t"b"\t"src"\t"$0 }
+EOA
+  cat > "$awk_f" <<'EOA'
+function fx(v){ if (v!="-" && v ~ /^[=+@-]/) v="'" v; return v }
+function after(k,  i){ for(i=1;i<=n;i++) if(w[i]==k) return w[i+1]; return "-" }
+function kv(k,  i,v){ for(i=1;i<=n;i++) if(index(w[i],k"=")==1){ v=substr(w[i],length(k)+2); return (v=="")?"-":v } return "-" }
+BEGIN{ FS="\t"; OFS="\t"; print "time_utc","epoch","time_basis","host","service","event","user","source_ip","port","tty","log_source","message" }
+{ L=$4; n=split(L,w," "); if (w[1] ~ /^[0-9][0-9][0-9][0-9]-/) { h=w[2]; pg=w[3]; ms=4 } else { h=w[4]; pg=w[5]; ms=6 }
+  sv=pg; sub(/\[.*$/,"",sv); sub(/:$/,"",sv); ev=""; u="-"; ip="-"; pt="-"; tt="-"
+  if (L ~ /Failed (password|publickey|keyboard-interactive\/pam|none|hostbased) for /) {
+    for(i=ms;i<=n;i++) if(w[i]=="Failed"){ ev="failed-" w[i+1]; sub(/\/pam$/,"",ev); u=w[i+3]; if(u=="invalid") u=w[i+5]; break }
+    ip=after("from"); pt=after("port") }
+  else if (L ~ /Invalid user /) { ev="invalid-user"; u=after("user"); ip=after("from"); pt=after("port") }
+  else if (L ~ /maximum authentication attempts exceeded for /) { ev="max-auth-attempts"; for(i=ms;i<=n;i++) if(w[i]=="for"){ u=w[i+1]; if(u=="invalid") u=w[i+3]; break } ip=after("from"); pt=after("port") }
+  else if (L ~ /(Connection closed|Disconnected) by (authenticating|invalid) user .*\[preauth\]/) { ev="preauth-disconnect"; u=after("user"); for(i=1;i<=n;i++) if(w[i]==u && i>ms){ ip=w[i+1]; break } pt=after("port") }
+  else if (L ~ /authentication failure;/) { ev="pam-auth-failure"; if (match(L,/\([a-z0-9_.-]+:auth\)/)) sv=substr(L,RSTART+1,RLENGTH-7); u=kv("user"); if(u=="-") u=kv("ruser"); ip=kv("rhost"); tt=kv("tty") }
+  else if (L ~ / incorrect password attempts? ;/) { ev="sudo-incorrect-password"; u=w[ms]; tt=kv("TTY"); sub(/;$/,"",tt) }
+  else if (L ~ /FAILED SU /) { ev="su-failed"; for(i=ms;i<=n;i++) if(w[i] ~ /\)$/){ u=w[i+1]; break } tt=after("on") }
+  else if (L ~ /FAILED LOGIN/) { ev="console-login-failed"; u=after("FOR"); gsub(/[',]/,"",u); tt=after("on"); gsub(/[',]/,"",tt) }
+  else if (L ~ /Consecutive login failures for user .* account temporarily locked/) { ev="faillock-locked"; u=after("user") }
+  else if (L ~ /password check failed for user/) { ev="unix_chkpwd-failed"; u=after("user"); gsub(/[()]/,"",u) }
+  if (ev=="") next
+  t=($1=="-")?"-":strftime("%Y-%m-%dT%H:%M:%SZ",$1)
+  m=""; for(i=ms;i<=n;i++) m=m (i>ms?" ":"") w[i]
+  print t,$1,$2,fx(h),fx(sv),ev,fx(u),fx(ip),pt,fx(tt),$3,fx(m) }
+EOA
+  off=$(date +%z); : > "$C0F_TMP/auth.ep"
+  for f in $(ls -tr /var/log/auth.log* /var/log/secure* 2>/dev/null); do
+    [ -f "$f" ] || continue; mt=$(stat -c %Y "$f"); yr=$(date -d "@$mt" +%Y); mo=$(date -d "@$mt" +%m)
+    case "$f" in *.gz) zcat "$f";; *.xz) xz -dc "$f";; *) cat "$f";; esac 2>/dev/null |
+      TZ=UTC awk -v src="$f" -v yr="$yr" -v mo="$mo" -v off="$off" -f "$awk_n" >> "$C0F_TMP/auth.ep"
+  done
+  lo=$(awk -F'\t' '$1!="-"{if(m==""||$1+0<m+0)m=$1} END{print m}' "$C0F_TMP/auth.ep"); hi=$(awk -F'\t' '$1!="-"{if(m==""||$1+0>m+0)m=$1} END{print m}' "$C0F_TMP/auth.ep")
+  if has journalctl; then
+    srv journalctl --no-pager -o short-iso _COMM=sshd + _COMM=sshd-session + _COMM=sudo + _COMM=su + _COMM=login + _COMM=unix_chkpwd + _COMM=useradd + _COMM=userdel + _COMM=usermod + _COMM=groupadd + _COMM=groupdel + _COMM=passwd + _COMM=chpasswd + _COMM=chage + _COMM=gpasswd 2>/dev/null |
+      grep -v '^-- ' | TZ=UTC awk -v src=journal -v keep=outside -v lo="$lo" -v hi="$hi" -v off="$off" -f "$awk_n" >> "$C0F_TMP/auth.ep"
+  fi
+  cut -f4- "$C0F_TMP/auth.ep" > "$C0F_TMP/auth.all"
+  [ -s "$C0F_TMP/auth.all" ] || { rm -f "${C0F_TMP:?}/auth.ep" "${C0F_TMP:?}/auth.all"; echo "no authentication log found"; return 11; }
+  { echo "sources (time range per source, UTC):"; TZ=UTC awk -F'\t' '{s=$3; c[s]++; if($1!="-"){ if(!(s in a)||$1+0<a[s]+0)a[s]=$1; if(!(s in z)||$1+0>z[s]+0)z[s]=$1 }} END{for(s in c) printf "  %s lines=%d first=%s last=%s\n", s, c[s], (s in a)?strftime("%Y-%m-%dT%H:%M:%SZ",a[s]):"-", (s in z)?strftime("%Y-%m-%dT%H:%M:%SZ",z[s]):"-"}' "$C0F_TMP/auth.ep" | sort
+    echo "journal lines are only added for times OUTSIDE the range of the auth.log/secure files (no double counting)."
+    echo "time_basis: log-offset = offset written in the log line; server-offset-assumed = server offset now ($off) applied, year taken from the file date (traditional syslog has no year/offset)."; } > "$ITEM_OUT/sources.txt"
   { printf 'time\thost\tuser\tsource_ip\tport\tmethod\tkey\n'
-    grep -a 'Accepted ' "$C0F_TMP/auth.all" | awk '{for(i=1;i<=NF;i++){ if($i=="Accepted"){m=$(i+1); u=$(i+3); ip=$(i+5); pt=$(i+7)} if($i ~ /^SHA256:|^MD5:/) k=$i } t=($1 ~ /T/)?$1:$1" "$2" "$3; h=($1 ~ /T/)?$2:$4; print t"\t"h"\t"u"\t"ip"\t"pt"\t"m"\t"k; k=""}'; } > "$ITEM_OUT/ssh-accepted.tsv"
-  { printf 'count\tuser\tsource_ip\n'; grep -aE 'Failed (password|publickey)|Invalid user' "$C0F_TMP/auth.all" | awk '{u="?"; ip="?"; for(i=1;i<=NF;i++){ if($i=="for"){u=$(i+1); if(u=="invalid") u=$(i+3)} if($i=="from") ip=$(i+1); if($i=="user" && $(i-1)=="Invalid") u=$(i+1)} print u"\t"ip}' | sort | uniq -c | sort -rn | awk '{print $1"\t"$2"\t"$3}'; } > "$ITEM_OUT/ssh-failed-by-user-ip.tsv"
+    grep -a 'Accepted ' "$C0F_TMP/auth.all" | awk 'function fx(v){ if (v!="-" && v ~ /^[=+@-]/) v="\047" v; return v } {for(i=1;i<=NF;i++){ if($i=="Accepted"){m=$(i+1); u=$(i+3); ip=$(i+5); pt=$(i+7)} if($i ~ /^SHA256:|^MD5:/) k=$i } t=($1 ~ /T/)?$1:$1" "$2" "$3; h=($1 ~ /T/)?$2:$4; print t"\t"fx(h)"\t"fx(u)"\t"fx(ip)"\t"pt"\t"m"\t"fx(k); k=""}'; } > "$ITEM_OUT/ssh-accepted.tsv"
+  TZ=UTC awk -f "$awk_f" "$C0F_TMP/auth.ep" > "$ITEM_OUT/failed-logins.tsv"
+  { printf 'count\tuser\tsource_ip\tfirst_seen_utc\tlast_seen_utc\n'
+    awk -F'\t' 'NR>1 && ($6=="failed-password"||$6=="failed-publickey"||$6=="invalid-user"){k=$7"\t"$8; c[k]++; if($2!="-"){ if(!(k in a)||$2+0<a[k]+0){a[k]=$2;at[k]=$1} if(!(k in z)||$2+0>z[k]+0){z[k]=$2;zt[k]=$1} }} END{for(k in c) print c[k]"\t"k"\t"((k in at)?at[k]:"-")"\t"((k in zt)?zt[k]:"-")}' "$ITEM_OUT/failed-logins.tsv" | sort -t"$TAB" -k1,1nr; } > "$ITEM_OUT/ssh-failed-by-user-ip.tsv"
+  { printf 'count\tservice\tevent\tuser\tsource_ip_or_tty\tfirst_seen_utc\tlast_seen_utc\n'
+    awk -F'\t' 'NR>1{s=($8!="-")?$8:$10; k=$5"\t"$6"\t"$7"\t"s; c[k]++; if($2!="-"){ if(!(k in a)||$2+0<a[k]+0){a[k]=$2;at[k]=$1} if(!(k in z)||$2+0>z[k]+0){z[k]=$2;zt[k]=$1} }} END{for(k in c) print c[k]"\t"k"\t"((k in at)?at[k]:"-")"\t"((k in zt)?zt[k]:"-")}' "$ITEM_OUT/failed-logins.tsv" | sort -t"$TAB" -k1,1nr; } > "$ITEM_OUT/failed-by-service-user.tsv"
   grep -a 'sudo' "$C0F_TMP/auth.all" | grep -a 'COMMAND=' > "$ITEM_OUT/sudo-commands.txt"
   grep -aE ' su(\[[0-9]+\])?: | su: ' "$C0F_TMP/auth.all" > "$ITEM_OUT/su.txt"
-  grep -aE 'useradd|userdel|usermod|groupadd|groupdel|passwd\[|chpasswd|new user|new group|delete user' "$C0F_TMP/auth.all" > "$ITEM_OUT/account-changes.txt"
-  grep -aE 'session opened|session closed' "$C0F_TMP/auth.all" | awk '{print}' | tail -n 200000 > "$ITEM_OUT/sessions-opened-closed.txt"
-  rm -f "${C0F_TMP:?}/auth.all"; rm_empty "$ITEM_OUT"; return 0
+  grep -aE 'useradd|userdel|usermod|groupadd|groupdel|passwd\[|chpasswd|chage|new user|new group|delete user|change user|faillock' "$C0F_TMP/auth.all" | grep -avE 'pam_unix\((sshd|sudo|su|login):session\)' > "$ITEM_OUT/account-changes.txt"
+  grep -aE 'session opened|session closed' "$C0F_TMP/auth.all" | tail -n 200000 > "$ITEM_OUT/sessions-opened-closed.txt"
+  rm -f "${C0F_TMP:?}/auth.all" "${C0F_TMP:?}/auth.ep" "$awk_n" "$awk_f"; rm_empty "$ITEM_OUT"; return 0
 }

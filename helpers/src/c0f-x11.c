@@ -260,6 +260,7 @@ static void do_screenshot(const char *out){
 }
 
 int main(int argc, char **argv){
+  tsv_formula_guard = 1;
   const char *disp=getenv("DISPLAY"), *auth=getenv("XAUTHORITY"), *rp=NULL; int c;
   while((c=getopt(argc,argv,"d:a:r:t:V"))!=-1) switch(c){ case 'd':disp=optarg;break; case 'a':auth=optarg;break; case 'r':rp=optarg;break; case 't':tmo=atoi(optarg)*1000;break;
     case 'V': printf("c0f-x11 %s (C0F helper)\n",C0F_HELPER_VERSION); return 0; default: return 2; }

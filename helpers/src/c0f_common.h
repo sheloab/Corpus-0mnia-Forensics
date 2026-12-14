@@ -13,10 +13,15 @@
 #include <time.h>
 #include <errno.h>
 
-#define C0F_HELPER_VERSION "1.0"
+#define C0F_HELPER_VERSION "1.0.1"
 
-/* Print s (len bytes) as one TSV field: \\ \t \n \r escaped, other non-printables as \xHH. */
+/* Print s (len bytes) as one TSV field: \\ \t \n \r escaped, other non-printables as \xHH.
+ * With tsv_formula_guard set (report-type helpers; never c0f-copy, whose manifest must keep paths exact), text
+ * starting with = + - @ (other than a lone "-") gets a leading ' so a spreadsheet opening the TSV shows it as
+ * text instead of running it as a formula (user names in btmp are chosen by whoever tries to log in). */
+static int tsv_formula_guard = 0;
 static void tsv_put(FILE *f, const char *s, size_t len) {
+  if (tsv_formula_guard && len > 1 && (s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@')) fputc('\'', f);
   for (size_t i = 0; i < len; i++) {
     unsigned char c = (unsigned char)s[i];
     if (c == '\\') fputs("\\\\", f);

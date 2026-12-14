@@ -166,6 +166,13 @@ Use 7-Zip on Windows (Windows Explorer cannot open AES-encrypted 7z files) or `7
 Start with `99_custody/report.txt` (summary, COLLECTED / NOT COLLECTED / FAILED lists), then the domain folders
 `01_system` ... `23_kernel_rootkit`. `99_custody/manifest.csv` has the SHA-256, MD5 and original timestamps of every file.
 
+CSV files written by C0F (`users.csv`, `groups.csv`, `services.csv`, `software.csv`, `containers.csv` and the
+`99_custody` CSVs) protect against formula injection: a text cell that starts with `=`, `+`, `-`, `@`, TAB or CR
+gets a leading `'`, so a spreadsheet shows it as text instead of running it (an attacker can choose user names,
+GECOS fields or container names). The original value is the cell without that first `'`. A cell that is only `-`
+is left as it is (tab-separated summaries such as `failed-logins.tsv` use the same rule). CSV files written by server programs (for example `lxd-list.csv`) are kept exactly as the
+program printed them: open those with care.
+
 ---
 
 ## 3. When an item reaches its time limit
@@ -394,3 +401,17 @@ Inside the archive: `01_system` ... `23_kernel_rootkit` (one folder per domain, 
 and `99_custody/` (`manifest.csv`, `report.txt`, `chain-of-custody.txt`, `failures.csv`, `not-collected.csv`,
 `items.tsv`, `tools-used.csv`, `kit-integrity.csv`, `kit-selftest.csv`, `collector.log`).
 Every status and reason code is explained in section 8 of `README.txt`.
+
+Accounts, locks and failed logins (where to look):
+
+| Question | File |
+|---|---|
+| Is the account locked, and why? | `07_accounts_auth/accounts/users.csv` column `lock_reason` (`password-locked(!)`, `password-disabled(*)`, `account-expired`, `no-login-shell`, `failed-login-lockout`) |
+| Locked by failed logins? Until when? | `accounts/lockouts.csv`: failures in the interval, first/last failure, `deny` and `unlock_time` used, `locked_at_collection`, `unlock_at_utc` (pam_faillock and pam_tally2) |
+| When was the password last changed? | `users.csv` column `last_password_change` (a date: `/etc/shadow` keeps days only); exact time only from the logs (`auth-summary/account-changes.txt`) |
+| Was the account locked or unlocked recently? | `accounts/shadow-changes.csv` (previous vs current `/etc/shadow`, hashes never written) and `auth-summary/account-changes.txt` |
+| Who tried to log in and failed, when, from where? | `12_logs/auth-summary/failed-logins.tsv` (one row per event, UTC time), `ssh-failed-by-user-ip.tsv` and `failed-by-service-user.tsv` (counts with first and last time), `07_accounts_auth/logins/btmp*.tsv` and `faillock.tsv` |
+
+Linux does not store an "unlocked at" time. A lock with `!` blocks the password only: SSH key logins still
+work (listed in `accounts/findings.txt`). One wrong SSH password can appear twice in `failed-logins.tsv`
+(`failed-password` from sshd and `pam-auth-failure` from PAM): compare the `event` column.

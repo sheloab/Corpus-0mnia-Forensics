@@ -188,6 +188,7 @@ static void one(const char *f){
 }
 
 int main(int argc, char **argv){
+  tsv_formula_guard = 1;
   if (argc>1&&!strcmp(argv[1],"-V")) { printf("c0f-sshkey %s (C0F helper)\n",C0F_HELPER_VERSION); return 0; }
   if (argc<2) { fprintf(stderr,"usage: c0f-sshkey FILE...\n"); return 2; }
   printf("file\tline\tkind\tkey_type\tbits\tfp_sha256\tfp_md5\tencrypted\tcipher\tkdf\tkdf_rounds\tcomment\tprefix\tnote\n");

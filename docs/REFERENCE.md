@@ -1,4 +1,4 @@
-# C0F 1.0.0 - collection reference
+# C0F 1.0.1 - collection reference
 
 Generated from `catalog.tsv` and the collection functions of this kit, so it always matches the kit. Every item runs as its own process with a time limit; a failing item is reported and the run continues.
 
@@ -173,13 +173,13 @@ Output folder `07_accounts_auth/`
 |---|---|---|---|---|---|---|
 | D07-001 | Who is logged in right now: utmp parsed by c0f-logins, logind sessions, SSH/xrdp/VNC sessions, TTYs of running shells. | FUNC `sessions_now` | `c0f-logins`, `ps` | loginctl | `sessions` | 1 min |
 | D07-002 | The server's own who/w/last/lastb output (glibc), as a cross-check of the C0F parser. | CMD `srv who -a 2>&1; echo; srv w 2>&1; echo; srv last -F -w -x 2>&1 \| head -n 5000; echo; srv lastb -F -w 2>&1 \| head -n 5000` | - | last, lastb, w, who | `server-who-w-last.txt` | 30s |
-| D07-010 | Parse wtmp/btmp/utmp (all rotations, also .gz), lastlog and faillog with c0f-logins (glibc layout, libc-independent). | FUNC `logins_parse` | `c0f-logins` | - | `logins` | 5 min |
+| D07-010 | Parse wtmp/btmp/utmp (all rotations, also .gz), lastlog, faillog, pam_faillock tally files and pam_tally2 tallylog with c0f-logins (glibc/linux-pam layouts, libc-independent). | FUNC `logins_parse` | `c0f-logins` | - | `logins` | 5 min |
 | D07-011 | Raw binary login records (utmp/wtmp/btmp, lastlog, faillog, wtmpdb, lastlog2, faillock). | COPY /var/run/utmp /run/utmp /var/log/wtmp* /var/log/btmp* /var/log/lastlog /var/log/faillog /var/lib/wtmpdb /var/lib/lastlog /var/log/tallylog /var/run/f… | - | - | `-` | 5 min |
 | D07-012 | Login history from wtmpdb (replacement of wtmp on newer distros), read from a copy. | CMD `for db in /var/lib/wtmpdb/wtmp.db; do [ -f "$db" ] && { cp "$db" "$C0F_TMP/wtmpdb.copy" && sqlite3 -readonly -header -separator "$(printf '\t')" "$C0F_TMP/wtmpdb.copy" "…` | `sqlite3` | - | `logins/wtmpdb.tsv` | 1 min |
 | D07-013 | Last login per user from the lastlog2 database. | CMD `lastlog2 -d /var/lib/lastlog/lastlog2.db 2>&1` | `lastlog2` | - | `logins/lastlog2.txt` | 1 min |
 | D07-014 | systemd-logind sessions and users, including lingering users. | CMD `srv loginctl list-sessions --no-pager 2>&1; srv loginctl list-users --no-pager 2>&1; for s in $(srv loginctl list-sessions --no-legend 2>/dev/null \| awk '{print $1}'); d…` | - | loginctl | `loginctl.txt` | 30s |
 | D07-020 | Account, password-hash, group and privilege files (with their backup copies -). *(sensitive)* | COPY /etc/passwd /etc/passwd- /etc/shadow /etc/shadow- /etc/group /etc/group- /etc/gshadow /etc/gshadow- /etc/subuid /etc/subgid /etc/sudoers /etc/sudoers… | - | - | `-` | 1 min |
-| D07-021 | Build accounts/users.csv, groups.csv and findings.txt from passwd/shadow/group/sudoers, login records and home folders. *(sensitive)* | DERIVED `users_table` | `docker`, `ps` | - | `accounts` | 2 min |
+| D07-021 | Build accounts/users.csv, groups.csv, lockouts.csv, shadow-changes.csv and findings.txt from passwd/shadow/group/sudoers, faillock/tallylog records and settings, login records and home folders. *(sensitive)* | DERIVED `users_table` | `docker`, `ps` | journalctl | `accounts` | 2 min |
 | D07-022 | Second view of accounts with password state from util-linux lslogins (kit). *(sensitive)* | CMD `lslogins -a -o USER,UID,GECOS,HOMEDIR,SHELL,NOLOGIN,PWD-LOCK,PWD-EMPTY,PWD-DENY,PWD-METHOD,GROUP,GID,SUPP-GROUPS,PWD-WARN,PWD-CHANGE,PWD-MIN,PWD-MAX,PWD-EXPIR 2>&1` | `lslogins` | - | `accounts/lslogins.txt` | 1 min |
 | D07-023 | Accounts from network directories (LDAP/SSSD/AD/NIS) through the server's NSS (static kit tools cannot load NSS modules). | CMD `srv getent passwd 2>&1; echo '####'; srv getent group 2>&1` | - | getent | `accounts/getent-nss.txt` | 30s |
 | D07-024 | PAM stack, directory/Kerberos configuration, polkit rules. *(sensitive)* | COPY /etc/pam.d /etc/pam.conf /etc/security /etc/sssd /etc/krb5.conf /etc/krb5.conf.d /etc/krb5.keytab /etc/ldap /etc/openldap /etc/nslcd.conf /etc/samba/… | - | - | `-` | 2 min |
@@ -287,7 +287,7 @@ Output folder `12_logs/`
 | D12-007 | Logging configuration: where logs go (local files, remote SIEM), retention, audit rules. | COPY /etc/rsyslog.conf /etc/rsyslog.d /etc/syslog.conf /etc/syslog-ng /etc/systemd/journald.conf /etc/systemd/journald.conf.d /etc/audit /etc/audisp /etc/… | - | - | `-` | 2 min |
 | D12-008 | auditd status and active rules (auditctl -s/-l), plus aureport summaries (logins, executables, files, anomalies) from the copied audit logs. | FUNC `auditd_state` | - | auditctl, aureport, ausearch | `audit` | 10 min |
 | D12-009 | Detect signs of log tampering: zero-size or recently created logs, rotation files larger than the current one, time gaps in wtmp/journal, non-text bytes in text logs, logs older than 'since' with recent change time. | FUNC `log_gap_check` | - | - | `log-integrity.txt` | 5 min |
-| D12-010 | Summaries from auth.log/secure/journal: accepted/failed logins per user, source IP, method and key fingerprint; sudo commands; su; new users/groups; password changes. | FUNC `auth_summary` | `ip` | journalctl | `auth-summary` | 5 min |
+| D12-010 | Summaries from auth.log/secure plus journal entries outside their time range: accepted logins (user, source IP, method, key fingerprint); every failed login attempt with UTC time (sshd, PAM su/sudo/login, console, unix_… | FUNC `auth_summary` | `ip` | journalctl, no | `auth-summary` | 5 min |
 
 ## D13 Web servers
 
@@ -450,13 +450,13 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | SQLite | 3.54.0 | sqlite3 | Public domain |
 | libsodium / minisign | 1.0.22 / 0.12 | minisign (kit signature check) | ISC |
 | chkrootkit | 0.58b + Debian 0.58b-5 patches | chkrootkit/ (script + chkproc, chkdirs, ifpromisc, chkutmp, chkwtmp, chklastlog, strings-static) | BSD-2-Clause |
-| C0F helpers | 1.0.0 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
-| docker CLI / containerd ctr / runc | 29.9.3 / 2.4.2 / 1.5.2 | docker, ctr, runc | Apache-2.0 |
-| kubectl | 1.37.2 | kubectl | Apache-2.0 |
+| C0F helpers | 1.0.1 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
+| docker CLI / containerd ctr / runc | 29.10.2 / 2.4.3 / 1.5.3 | docker, ctr, runc | Apache-2.0 |
+| kubectl | 1.37.4 | kubectl | Apache-2.0 |
 | crictl | 1.37.0 | crictl (x86_64, aarch64 only) | Apache-2.0 |
 | jq | 1.8.2 | jq | MIT |
 | AVML | 0.21.0 | avml (x86_64, aarch64 only) | MIT |
-| 7-Zip | 26.05 | 7zzs | LGPL-2.1 + unRAR restriction |
+| 7-Zip | 26.06 | 7zzs | LGPL-2.1 + unRAR restriction |
 
 | Tool | Used by items |
 |---|---|
@@ -476,8 +476,8 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `cp` | 7: D06-008, D07-012, D09-004, D10-001, D10-005, D10-009, D10-020 |
 | `crictl` | 2: D18-001, D18-007 |
 | `ctr` | 2: D18-001, D18-007 |
-| `cut` | 48: D01-003, D02-004, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D05-099, D06-008, D07-010, D07-021, D07-025, D07-031, D07-034, D08-005, D09-003, D09-004, D10-002, D10-005, D10-008, D10-009, D10-020, D11-005, D11-006, D11-009, D11-011, D11-013, D11-014, D11-020, D11-021, D13-004, D16-005, D17-002, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D19-005, D20-001, D22-001, D23-003, D23-004 |
-| `date` | 17: D01-014, D02-001, D02-010, D03-001, D04-004, D05-001, D05-013, D05-099, D07-021, D10-001, D10-002, D10-005, D10-007, D10-008, D11-013, D13-004, D18-002 |
+| `cut` | 49: D01-003, D02-004, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D05-099, D06-008, D07-010, D07-021, D07-025, D07-031, D07-034, D08-005, D09-003, D09-004, D10-002, D10-005, D10-008, D10-009, D10-020, D11-005, D11-006, D11-009, D11-011, D11-013, D11-014, D11-020, D11-021, D12-010, D13-004, D16-005, D17-002, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D19-005, D20-001, D22-001, D23-003, D23-004 |
+| `date` | 18: D01-014, D02-001, D02-010, D03-001, D04-004, D05-001, D05-013, D05-099, D07-021, D10-001, D10-002, D10-005, D10-007, D10-008, D11-013, D12-010, D13-004, D18-002 |
 | `dd` | 5: D03-011, D03-020, D08-010, D14-002, D14-003 |
 | `debugfs` | 1: D11-021 |
 | `df` | 10: D03-001, D03-010, D03-020, D04-008, D05-001, D11-002, D11-005, D11-021, D18-002, D18-020 |
@@ -489,14 +489,14 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `e2image` | 1: D11-021 |
 | `env` | 1: D01-005 |
 | `fdisk` | 1: D11-004 |
-| `file` | 10: D02-004, D03-020, D07-010, D07-032, D10-001, D10-009, D10-020, D12-006, D12-009, D16-001 |
+| `file` | 11: D02-004, D03-020, D07-010, D07-032, D10-001, D10-009, D10-020, D12-006, D12-009, D12-010, D16-001 |
 | `find` | 22: D02-004, D07-032, D08-010, D08-018, D10-008, D10-009, D11-009, D11-011, D11-013, D11-014, D12-006, D12-009, D13-003, D13-004, D13-006, D14-005, D16-002, D16-004, D17-005, D18-005, D23-005, D23-008 |
 | `findmnt` | 2: D11-002, D11-003 |
 | `free` | 8: D01-009, D03-001, D03-010, D03-020, D04-008, D05-001, D11-021, D18-020 |
 | `getcap` | 1: D11-009 |
 | `getfacl` | 1: D11-010 |
 | `getfattr` | 1: D11-010 |
-| `head` | 33: D01-005, D01-008, D01-014, D02-004, D02-010, D02-011, D04-015, D05-009, D05-017, D06-012, D06-018, D07-002, D07-025, D08-010, D08-018, D09-004, D10-005, D10-008, D11-003, D11-009, D12-005, D12-009, D14-002, D14-005, D15-003, D16-004, D18-001, D18-005, D21-002, D23-001, D23-003, D23-005, D23-006 |
+| `head` | 34: D01-005, D01-008, D01-014, D02-004, D02-010, D02-011, D04-015, D05-009, D05-017, D06-012, D06-018, D07-002, D07-021, D07-025, D08-010, D08-018, D09-004, D10-005, D10-008, D11-003, D11-009, D12-005, D12-009, D14-002, D14-005, D15-003, D16-004, D18-001, D18-005, D21-002, D23-001, D23-003, D23-005, D23-006 |
 | `hwclock` | 2: D02-006, D02-010 |
 | `id` | 22: D01-015, D02-010, D07-031, D07-032, D07-034, D08-005, D08-008, D10-005, D12-009, D14-006, D15-004, D16-001, D16-002, D16-003, D16-004, D17-002, D17-005, D17-006, D18-001, D18-002, D18-003, D18-006 |
 | `ip` | 8: D05-006, D05-007, D05-008, D05-009, D06-008, D06-018, D12-010, D18-003 |
@@ -504,7 +504,7 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `jq` | 1: D18-002 |
 | `kubectl` | 2: D19-001, D19-005 |
 | `lastlog2` | 1: D07-013 |
-| `ls` | 39: D01-005, D01-013, D01-014, D03-001, D03-002, D04-004, D04-009, D04-012, D04-014, D06-012, D06-017, D07-014, D07-025, D07-031, D07-032, D07-034, D08-010, D09-004, D10-001, D10-008, D10-009, D10-020, D11-006, D11-010, D12-010, D13-006, D14-002, D14-003, D16-005, D17-001, D17-005, D18-002, D18-003, D18-006, D18-007, D21-002, D23-001, D23-002, D23-008 |
+| `ls` | 40: D01-005, D01-013, D01-014, D03-001, D03-002, D04-004, D04-009, D04-012, D04-014, D06-012, D06-017, D07-014, D07-021, D07-025, D07-031, D07-032, D07-034, D08-010, D09-004, D10-001, D10-008, D10-009, D10-020, D11-006, D11-010, D12-010, D13-006, D14-002, D14-003, D16-005, D17-001, D17-005, D18-002, D18-003, D18-006, D18-007, D21-002, D23-001, D23-002, D23-008 |
 | `lsattr` | 1: D08-017 |
 | `lsblk` | 1: D01-011 |
 | `lsipc` | 1: D04-014 |
@@ -526,19 +526,19 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `sfdisk` | 1: D11-004 |
 | `sha256sum` | 18: D01-003, D01-013, D02-003, D02-004, D04-004, D04-005, D04-008, D05-099, D07-025, D09-004, D10-008, D10-009, D11-011, D11-014, D13-004, D13-006, D23-003, D23-004 |
 | `sort` | 25: D01-014, D02-004, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D10-001, D10-009, D11-003, D11-009, D11-013, D11-014, D12-010, D13-003, D13-004, D14-003, D18-002, D18-003, D18-005, D23-004, D23-006, D23-007, D23-008 |
-| `split` | 6: D07-021, D08-017, D10-002, D10-020, D12-009, D23-007 |
+| `split` | 8: D07-010, D07-021, D08-017, D10-002, D10-020, D12-009, D12-010, D23-007 |
 | `sqlite3` | 3: D06-008, D07-012, D10-005 |
 | `ss` | 5: D05-002, D05-003, D09-005, D18-003, D23-007 |
-| `stat` | 28: D01-014, D03-011, D03-020, D04-001, D04-003, D04-004, D04-005, D04-008, D05-099, D07-021, D07-025, D08-010, D09-004, D10-008, D10-009, D11-011, D11-012, D11-014, D12-006, D12-009, D13-003, D13-004, D16-001, D17-001, D17-002, D17-003, D17-004, D18-005 |
+| `stat` | 29: D01-014, D03-011, D03-020, D04-001, D04-003, D04-004, D04-005, D04-008, D05-099, D07-021, D07-025, D08-010, D09-004, D10-008, D10-009, D11-011, D11-012, D11-014, D12-006, D12-009, D12-010, D13-003, D13-004, D16-001, D17-001, D17-002, D17-003, D17-004, D18-005 |
 | `sysctl` | 2: D05-020, D06-010 |
 | `tail` | 13: D01-014, D04-004, D05-013, D08-002, D09-005, D11-003, D12-010, D14-002, D14-003, D14-005, D18-003, D23-006, D23-010 |
 | `tcpdump` | 1: D05-001 |
 | `test` | 2: D08-010, D18-002 |
 | `timeout` | 1: D05-001 |
-| `tr` | 55: D01-003, D01-005, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-010, D04-011, D05-013, D06-008, D07-001, D07-010, D07-021, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D09-005, D10-005, D10-008, D10-009, D11-005, D11-006, D11-013, D11-020, D11-021, D12-003, D12-008, D12-009, D16-001, D16-005, D17-001, D17-002, D17-003, D17-004, D18-002, D18-003, D18-005, D18-007, D18-008, D18-020, D19-005, D20-001, D22-001, D23-001, D23-004, D23-005, D23-006, D23-007, D23-008 |
+| `tr` | 56: D01-003, D01-005, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-010, D04-011, D05-013, D06-008, D07-001, D07-010, D07-021, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D09-005, D10-005, D10-008, D10-009, D11-005, D11-006, D11-013, D11-020, D11-021, D12-003, D12-008, D12-009, D12-010, D16-001, D16-005, D17-001, D17-002, D17-003, D17-004, D18-002, D18-003, D18-005, D18-007, D18-008, D18-020, D19-005, D20-001, D22-001, D23-001, D23-004, D23-005, D23-006, D23-007, D23-008 |
 | `tune2fs` | 1: D11-005 |
 | `uname` | 2: D01-001, D23-003 |
-| `uniq` | 2: D08-010, D12-010 |
+| `uniq` | 1: D08-010 |
 | `uptime` | 1: D02-002 |
 | `vmstat` | 1: D01-009 |
 | `wc` | 10: D04-005, D04-008, D04-012, D07-010, D10-008, D11-020, D12-009, D13-003, D13-004, D23-004 |
@@ -592,7 +592,7 @@ Only when present on the examined system. They are not trusted: every use is log
 | `initctl` | D09-006 |
 | `ipvsadm` | D19-004 |
 | `iscsiadm` | D11-008 |
-| `journalctl` | D02-010, D05-013, D12-003, D12-010, D19-004 |
+| `journalctl` | D02-010, D05-013, D07-021, D12-003, D12-010, D19-004 |
 | `k3s` | D19-001 |
 | `kubectl` | D19-005 |
 | `kubelet` | D19-001 |
@@ -617,6 +617,7 @@ Only when present on the examined system. They are not trusted: every use is log
 | `nix-env` | D10-001 |
 | `nix-store` | D10-001 |
 | `nmcli` | D05-015 |
+| `no` | D12-010 |
 | `nscd` | D05-013 |
 | `ntpq` | D02-008 |
 | `ntpstat` | D02-008 |

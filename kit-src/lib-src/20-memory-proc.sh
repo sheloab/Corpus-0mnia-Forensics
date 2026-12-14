@@ -82,6 +82,8 @@ swap_copy() {
   [ -s "$ITEM_OUT/swaps.txt" ] || { rm -f "${ITEM_OUT:?}/swaps.txt"; echo "no active swap"; return 10; }
   bad=0
   while read -r dev typ used; do
+    # device listed in /proc/swaps but not present here (container or chroot sees the host swap list): not collectable, not a failure
+    [ "$typ" = file ] || [ -b "$dev" ] || { sub SKIPPED DEVICE_NOT_VISIBLE "$dev"; continue; }
     sz=$(( $(blockdev --getsize64 "$dev" 2>/dev/null || stat -c %s "$dev" 2>/dev/null || echo 0) / 1024 ))
     space_left_ok "$sz" || { sub SKIPPED NO_SPACE "$dev"; bad=1; continue; }
     o="$ITEM_OUT/$(safe "$dev").swap"

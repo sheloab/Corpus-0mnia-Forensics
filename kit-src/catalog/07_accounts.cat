@@ -22,8 +22,8 @@ ref: draft-40.3; UAC:last
 [D07-010] FUNC kit 300
 cmd: logins_parse
 out: logins
-purpose: Parse wtmp/btmp/utmp (all rotations, also .gz), lastlog and faillog with c0f-logins (glibc layout, libc-independent).
-expect: logins/wtmp*.tsv, btmp*.tsv, utmp.tsv, lastlog.tsv, faillog.tsv with an anomaly column.
+purpose: Parse wtmp/btmp/utmp (all rotations, also .gz), lastlog, faillog, pam_faillock tally files and pam_tally2 tallylog with c0f-logins (glibc/linux-pam layouts, libc-independent).
+expect: logins/wtmp*.tsv, btmp*.tsv (failed logins: time, user, tty, host), utmp.tsv, lastlog.tsv, faillog.tsv, faillock.tsv (every failure record: user, source, time), tallylog.tsv, with an anomaly column.
 empty: Files missing on systems that use wtmpdb/lastlog2 instead.
 value: Login history incl. source IP; ALL_ZERO_RECORD/TIME_BACKWARDS anomalies show log wiping.
 ref: draft-13.3; draft-40.3; SANS-FOR577
@@ -78,8 +78,8 @@ ref: draft-13.7; UAC:passwd
 [D07-021] DERIVED kit 120
 cmd: users_table
 out: accounts
-purpose: Build accounts/users.csv, groups.csv and findings.txt from passwd/shadow/group/sudoers, login records and home folders.
-expect: One row per account: type, password status, hash algorithm, ageing, expiry, groups, sudo rights, last login, SSH keys count, home info.
+purpose: Build accounts/users.csv, groups.csv, lockouts.csv, shadow-changes.csv and findings.txt from passwd/shadow/group/sudoers, faillock/tallylog records and settings, login records and home folders.
+expect: users.csv: one row per account: type, password status, hash algorithm, last password change (date: shadow keeps days only), ageing, expiry, groups, sudo rights, last login, SSH keys count, home info, lock_reason (password-locked, disabled, account-expired, no-login-shell, failed-login-lockout). lockouts.csv: failed-login lockout per account with failures in the interval, first/last failure, deny/unlock_time used, locked at collection time and unlock time (UTC). shadow-changes.csv: what changed per account between /etc/shadow- and /etc/shadow (lock state, ageing, expiry; hashes never written).
 empty: Never empty.
 value: One table answering 'which accounts exist, which can log in, which are admins, which are new or expired'.
 sensitive: yes

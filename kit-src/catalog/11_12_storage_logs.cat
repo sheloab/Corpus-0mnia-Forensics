@@ -83,8 +83,8 @@ ref: draft-13.5; draft-14.13
 [D12-010] FUNC kit 300
 cmd: auth_summary
 out: auth-summary
-purpose: Summaries from auth.log/secure/journal: accepted/failed logins per user, source IP, method and key fingerprint; sudo commands; su; new users/groups; password changes.
-expect: auth-summary/*.tsv.
+purpose: Summaries from auth.log/secure plus journal entries outside their time range: accepted logins (user, source IP, method, key fingerprint); every failed login attempt with UTC time (sshd, PAM su/sudo/login, console, unix_chkpwd, faillock lock events); counts per user/source with first and last time; sudo commands; su; account changes (useradd/usermod/passwd/chage, lock and unlock).
+expect: auth-summary/sources.txt, ssh-accepted.tsv, failed-logins.tsv, ssh-failed-by-user-ip.tsv, failed-by-service-user.tsv, sudo-commands.txt, su.txt, account-changes.txt, sessions-opened-closed.txt.
 empty: EMPTY when no auth logs exist.
 value: Fast overview of who got in, from where, with which key, and what they ran with sudo.
 ref: draft-13.3; SANS-FOR577

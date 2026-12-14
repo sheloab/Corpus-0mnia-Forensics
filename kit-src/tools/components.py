@@ -26,10 +26,10 @@ def components(V):
      ("libsodium / minisign", "1.0.22 / 0.12", "minisign (kit signature check)", "ISC", "https://download.libsodium.org/ , https://github.com/jedisct1/minisign", "minisign signatures"),
      ("chkrootkit", "0.58b + Debian 0.58b-5 patches", "chkrootkit/ (script + chkproc, chkdirs, ifpromisc, chkutmp, chkwtmp, chklastlog, strings-static)", "BSD-2-Clause", "https://deb.debian.org/debian/pool/main/c/chkrootkit/", "Debian archive signature chain"),
      ("C0F helpers", V, "c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11", "MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt)", "built from the C0F source", "-"),
-     ("docker CLI / containerd ctr / runc", "29.9.3 / 2.4.2 / 1.5.2", "docker, ctr, runc", "Apache-2.0", "https://download.docker.com/linux/static/stable/", "SHA-256 recorded at download"),
-     ("kubectl", "1.37.2", "kubectl", "Apache-2.0", "https://dl.k8s.io/release/", "published SHA-256"),
+     ("docker CLI / containerd ctr / runc", "29.10.2 / 2.4.3 / 1.5.3", "docker, ctr, runc", "Apache-2.0", "https://download.docker.com/linux/static/stable/", "SHA-256 recorded at download"),
+     ("kubectl", "1.37.4", "kubectl", "Apache-2.0", "https://dl.k8s.io/release/", "published SHA-256"),
      ("crictl", "1.37.0", "crictl (x86_64, aarch64 only)", "Apache-2.0", "https://github.com/kubernetes-sigs/cri-tools/releases", "published SHA-256"),
      ("jq", "1.8.2", "jq", "MIT", "https://github.com/jqlang/jq/releases", "published SHA-256"),
      ("AVML", "0.21.0", "avml (x86_64, aarch64 only)", "MIT", "https://github.com/microsoft/avml/releases", "release digest"),
-     ("7-Zip", "26.05", "7zzs", "LGPL-2.1 + unRAR restriction", "https://www.7-zip.org/", "SHA-256 recorded at download"),
+     ("7-Zip", "26.06", "7zzs", "LGPL-2.1 + unRAR restriction", "https://www.7-zip.org/", "SHA-256 recorded at download"),
     ]

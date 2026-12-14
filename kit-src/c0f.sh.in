@@ -477,7 +477,7 @@ printf 'seq\tid\tdomain\ttype\ttool\tcommand_or_path\toutput\tstatus\treason\trc
 ITEM_PG=1; case " $KIT_BLOCKED " in *" setsid "*) ITEM_PG=0;; esac; [ -x "$BIN/setsid" ] || ITEM_PG=0
 TIMEOUT_ASK=0; [ "$OPT_YES" = 0 ] && [ "$OPT_TPROMPT" = 1 ] && [ -t 0 ] && TIMEOUT_ASK=1
 log "time limits: factor $OPT_TFACTOR, ask operator at limit: $( [ "$TIMEOUT_ASK" = 1 ] && echo yes || echo no ), process groups: $( [ "$ITEM_PG" = 1 ] && echo yes || echo no )"
-SEQ=0; C0F_INT=0; C0F_STOP=""; N_OK=0; N_EMPTY=0; N_NF=0; N_FAIL=0; N_TO=0; N_DEN=0; N_SKIP=0
+SEQ=0; C0F_INT=0; C0F_STOP=""; N_OK=0; N_EMPTY=0; N_NF=0; N_FAIL=0; N_TO=0; N_DEN=0; N_SKIP=0; N_PART=0
 trap 'C0F_INT=1' INT TERM
 
 alive() { { read -r _l < "/proc/$1/stat"; } 2>/dev/null || return 1; _s=${_l##*) }; _s=${_s%% *}; [ "$_s" != Z ]; }
@@ -609,7 +609,7 @@ run_item() {
     case " $OS_EXPECT_MUST " in *" $miss "*) reason=EXPECTED_BUT_MISSING; note="profile $OS_PROFILE expects '$miss' on this OS";; esac
   elif [ "$typ" = FUNC ] || [ "$typ" = DERIVED ]; then
     case "$rc" in 0) st=OK;; 10) st=EMPTY; reason=EMPTY;; 11) st="NOT FOUND"; reason=NOT_FOUND;; 12) st=SKIPPED; reason=NOT_APPLICABLE;;
-      13) st=OK; note="partial: see sub-results";; 14) st=DENIED; reason=PERMISSION_DENIED;; 15) st=SKIPPED; reason=UNSUPPORTED_ARCH;;
+      13) st=OK; note="partial: see sub-results"; N_PART=$((N_PART+1));; 14) st=DENIED; reason=PERMISSION_DENIED;; 15) st=SKIPPED; reason=UNSUPPORTED_ARCH;;
       16) st=SKIPPED; reason=NO_SPACE; note="not enough free space for this item";;
       *) st=FAILED; reason=EXIT_NONZERO; note="exit $rc";; esac
   elif [ "$rc" = 0 ]; then if [ "$bytes" -gt 0 ]; then st=OK; else st=EMPTY; reason=EMPTY; fi
@@ -687,7 +687,8 @@ cp "$ITEMS" "$CUST/items.tsv"
 
 if [ "$C0F_STOP" = INTERRUPTED ]; then RUN_STATUS=INTERRUPTED
 elif [ "$C0F_STOP" = NO_SPACE ]; then RUN_STATUS="PARTIAL (stopped: NO_SPACE)"
-elif [ $((N_FAIL + N_TO + N_DEN)) -gt 0 ]; then RUN_STATUS="PARTIAL ($((N_FAIL + N_TO + N_DEN)) failed)"
+elif [ $((N_FAIL + N_TO + N_DEN)) -gt 0 ]; then RUN_STATUS="PARTIAL ($((N_FAIL + N_TO + N_DEN)) failed$([ "$N_PART" -gt 0 ] && echo ", $N_PART with failed sub-results"))"
+elif [ "$N_PART" -gt 0 ]; then RUN_STATUS="PARTIAL ($N_PART item(s) with failed sub-results: see failures.csv)"
 else RUN_STATUS=COMPLETE; fi
 [ "$LOWSPACE" = 1 ] && [ -z "$C0F_STOP" ] && { [ "$RUN_STATUS" = COMPLETE ] && RUN_STATUS="PARTIAL (low disk space: $N_NOTRUN large items not run)" || RUN_STATUS="${RUN_STATUS%)}; low disk space: $N_NOTRUN large items not run)"; }
 
@@ -700,7 +701,7 @@ fi
 export RUN_STATUS KIT_INTEGRITY KIT_SIG KIT_SUMS_SHA KIT_PUBKEY KIT_CHANGED HOST HOST_RAW HOST_IP NAME DISPLAY_NAME CASE EXAMINER
 export RUN_START_UTC RUN_END_UTC RUN_START_LOCAL RUN_END_LOCAL TRUSTED_START TRUSTED_START_SERVER TRUSTED_END TRUSTED_END_SERVER NOTE_START NOTE_END
 export C0F_INVOKER C0F_EUSER C0F_EUID OUTDIR WORKBASE OUT_FSTYPE OUT_EXTERNAL ORIG_ARGS PW_SRC OPT_FORCE APPLET_MODE HOST_NOTE
-export N_OK N_EMPTY N_NF N_FAIL N_TO N_DEN N_SKIP NITEMS C0F_WARNINGS N_NOTRUN LOWSPACE
+export N_PART N_OK N_EMPTY N_NF N_FAIL N_TO N_DEN N_SKIP NITEMS C0F_WARNINGS N_NOTRUN LOWSPACE
 cp "$C0F_LOG" "$CUST/collector.log"
 write_custody_files "$OUTROOT" "$T"         # manifest.csv, failures.csv, not-collected.csv, tools-used.csv, report.txt, chain-of-custody.txt
 log "custody files written"; cp "$C0F_LOG" "$CUST/collector.log"
@@ -785,7 +786,7 @@ fi
 echo " Report (readable): $OUTDIR/$NAME.report.txt"
 echo " Custody summary  : $OUTDIR/$NAME.custody.txt"
 if [ "$PW_SRC" = "short hostname" ]; then echo " Archive password : the short hostname of this server: $PW"; else echo " Archive password : set by $PW_SRC"; fi
-echo " Collected: $N_OK   Empty: $N_EMPTY   Not found / not applicable: $((N_NF + N_SKIP - N_NOTRUN))   Not run (no space / interrupted): $N_NOTRUN   Failed/timeout/denied: $((N_FAIL + N_TO + N_DEN))   Warnings: $C0F_WARNINGS"
+echo " Collected: $N_OK   Empty: $N_EMPTY   Not found / not applicable: $((N_NF + N_SKIP - N_NOTRUN))   Not run (no space / interrupted): $N_NOTRUN   Failed/timeout/denied: $((N_FAIL + N_TO + N_DEN))   Partial (failed sub-results): $N_PART   Warnings: $C0F_WARNINGS"
 echo " $WORK_NOTE"
 echo
 echo " NEXT STEPS"

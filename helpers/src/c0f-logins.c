@@ -4,6 +4,8 @@
  *   c0f-logins utmp    [-r RECSIZE] FILE            utmp / wtmp / btmp (glibc layout, 384-byte records)
  *   c0f-logins lastlog [-r RECSIZE] [-p PASSWD] FILE  /var/log/lastlog (292-byte records; 296 on 32-bit time64)
  *   c0f-logins faillog [-r RECSIZE] [-p PASSWD] FILE  /var/log/faillog  (32-byte records on 64-bit, 24 on 32-bit)
+ *   c0f-logins faillock FILE...                      pam_faillock tally files (<dir>/<user>, 64-byte records)
+ *   c0f-logins tallylog [-p PASSWD] FILE             pam_tally2 /var/log/tallylog (64-byte records, index = uid)
  * Output: TSV with a header. utmp rows carry an "anomaly" column (zeroed record = typical log-wiper trace,
  * time going backwards, unknown type, future time, non-printable text, trailing partial record).
  * Little-endian targets only (x86_64, aarch64, armv7). The file is opened with O_NOATIME when possible. */
@@ -98,14 +100,52 @@ static int do_sparse(const char *f, int rs, int is_ll){
   close(fd); return 0;
 }
 
+/* pam_faillock: struct tally { char source[52]; uint16_t reserved; uint16_t status; uint64_t time; } (linux-pam faillock.h)
+ * status bits: 0x1 VALID, 0x2 source is rhost, 0x4 source is tty, neither = service. File name = user name. */
+static int do_faillock(int n, char **files){
+  printf("user\trec\tvalid\tsource_type\tsource\ttime_utc\tepoch\tanomaly\n");
+  int rc=0;
+  for (int k=0;k<n;k++) { const char *f=files[k]; const char *u=strrchr(f,'/'); u=u?u+1:f;
+    int fd=open_ro(f); if(fd<0){ fprintf(stderr,"c0f-logins: %s: %s\n",f,strerror(errno)); rc=1; continue; }
+    struct stat st; fstat(fd,&st); uint8_t r[64]; long i=0;
+    for (off_t off=0;;off+=64,i++) { int got=readfull(fd,r,64,off); if(got<=0) break;
+      if (got<64) { tsv_str(stdout,u); printf("\t%ld\t-\t-\t-\t-\t-\tTRAILING_PARTIAL_RECORD(%d bytes)\n",i,got); break; }
+      int stt=(uint16_t)le16(r+54); int64_t t=le64(r+56); char an[96]="";
+      if (stt & ~7) strcat(an,"UNKNOWN_STATUS_BITS;");
+      if (t > (int64_t)time(NULL)+86400) strcat(an,"FUTURE_TIME;");
+      if (nonprint(r,52)) strcat(an,"NONPRINTABLE_TEXT;");
+      char ts[64]; if(t>0) fmt_utc(ts,sizeof ts,t,-1); else strcpy(ts,"-");
+      tsv_str(stdout,u); printf("\t%ld\t%s\t%s\t",i,(stt&1)?"yes":"no",(stt&2)?"rhost":((stt&4)?"tty":"service"));
+      tsv_fixed(stdout,(const char*)r,52); printf("\t%s\t%lld\t%s\n",ts,(long long)t,*an?an:"-"); }
+    fprintf(stderr,"c0f-logins: %s records=%ld size=%lld%s\n",f,i,(long long)st.st_size,(st.st_size%64)?" (size not a multiple of 64)":"");
+    close(fd); }
+  return rc;
+}
+/* pam_tally2: struct tallylog { char fail_line[52]; uint16_t reserved; uint16_t fail_cnt; uint64_t fail_time; } (linux-pam 1.4.0 tallylog.h) */
+static void tl_cb(long uid, const uint8_t *r, int rs){
+  int cnt=(uint16_t)le16(r+54); int64_t t=le64(r+56); if(!cnt && !t) return;
+  char ts[64]; if(t>0) fmt_utc(ts,sizeof ts,t,-1); else strcpy(ts,"-"); const char *nm=uidname(uid);
+  printf("%ld\t%s\t%d\t%s\t%lld\t",uid,nm?nm:(npw?"(uid not in passwd)":"-"),cnt,ts,(long long)t); tsv_fixed(stdout,(const char*)r,52); putchar('\n');
+}
+static int do_tallylog(const char *f){
+  int fd=open_ro(f); if(fd<0){ fprintf(stderr,"c0f-logins: %s: %s\n",f,strerror(errno)); return 1; }
+  struct stat st; fstat(fd,&st); printf("uid\tuser\tfail_count\tlast_fail_utc\tepoch\tsource\n"); walk_sparse(fd,st.st_size,64,tl_cb);
+  fprintf(stderr,"c0f-logins: %s size=%lld allocated=%lld%s\n",f,(long long)st.st_size,(long long)st.st_blocks*512,(st.st_size%64)?" (size not a multiple of 64)":"");
+  close(fd); return 0;
+}
+
 int main(int argc, char **argv){
+  tsv_formula_guard = 1;
   if (argc>1 && !strcmp(argv[1],"-V")) { printf("c0f-logins %s (C0F helper)\n",C0F_HELPER_VERSION); return 0; }
-  if (argc<3) { fprintf(stderr,"usage: c0f-logins utmp|lastlog|faillog [-r RECSIZE] [-p PASSWD] FILE\n"); return 2; }
+  if (argc<3) { fprintf(stderr,"usage: c0f-logins utmp|lastlog|faillog|tallylog [-r RECSIZE] [-p PASSWD] FILE | faillock FILE...\n"); return 2; }
+  if (!strcmp(argv[1],"faillock")) return do_faillock(argc-2,argv+2);
   const char *mode=argv[1]; int rs=0, c; optind=2;
   while ((c=getopt(argc,argv,"r:p:"))!=-1) { if(c=='r') rs=atoi(optarg); else if(c=='p') load_passwd(optarg); else return 2; }
   if (optind>=argc) { fprintf(stderr,"c0f-logins: FILE missing\n"); return 2; }
+  if (rs<0 || rs>65536) { fprintf(stderr,"c0f-logins: -r must be 1..65536\n"); return 2; }
   if (!strcmp(mode,"utmp")) return do_utmp(argv[optind],rs);
   if (!strcmp(mode,"lastlog")) return do_sparse(argv[optind],rs,1);
   if (!strcmp(mode,"faillog")) return do_sparse(argv[optind],rs,0);
+  if (!strcmp(mode,"tallylog")) return do_tallylog(argv[optind]);
   fprintf(stderr,"c0f-logins: unknown mode %s\n",mode); return 2;
 }
