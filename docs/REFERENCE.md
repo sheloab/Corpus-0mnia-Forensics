@@ -1,4 +1,4 @@
-# C0F 1.0.1 - collection reference
+# C0F 1.0.2 - collection reference
 
 Generated from `catalog.tsv` and the collection functions of this kit, so it always matches the kit. Every item runs as its own process with a time limit; a failing item is reported and the run continues.
 
@@ -450,7 +450,7 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | SQLite | 3.54.0 | sqlite3 | Public domain |
 | libsodium / minisign | 1.0.22 / 0.12 | minisign (kit signature check) | ISC |
 | chkrootkit | 0.58b + Debian 0.58b-5 patches | chkrootkit/ (script + chkproc, chkdirs, ifpromisc, chkutmp, chkwtmp, chklastlog, strings-static) | BSD-2-Clause |
-| C0F helpers | 1.0.1 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
+| C0F helpers | 1.0.2 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
 | docker CLI / containerd ctr / runc | 29.10.2 / 2.4.3 / 1.5.3 | docker, ctr, runc | Apache-2.0 |
 | kubectl | 1.37.4 | kubectl | Apache-2.0 |
 | crictl | 1.37.0 | crictl (x86_64, aarch64 only) | Apache-2.0 |

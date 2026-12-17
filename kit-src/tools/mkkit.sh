@@ -18,7 +18,7 @@ body=open(f"{S}/c0f.sh.in").read().replace("@@VERSION@@",V).replace("@@BANNER_WI
 head="#!/bin/sh\n" + "\n".join("# "+l for l in wide.split("\n")) + "\n"
 open(f"{K}/c0f.sh","w").write(head+body)
 PY
-cp "$S/c0f" "$K/c0f"
+cp "$S/c0f" "$K/c0f"; cp "$S/report-viewer.html" "$K/report-viewer.html"; chmod 644 "$K/report-viewer.html"
 mkdir -p "$K/LICENSES"; cp "$S"/LICENSES/* "$K/LICENSES/"; cp "$S/c0f-license.txt" "$K/LICENSES/C0F.txt"; cp "$S/VENDOR-BINARIES.txt" "$K/LICENSES/VENDOR-BINARIES.txt"
 mkdir -p "$K/docs"; [ -d "$S/docs" ] && cp "$S"/docs/* "$K/docs/"
 python3 "$S/tools/gen_reference.py" "$K" "$V"

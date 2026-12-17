@@ -13,15 +13,15 @@ write_custody_files() {
   : > "$W/subs.tsv"
   for s in "$W"/sub/*.tsv; do [ -f "$s" ] || continue; id=${s##*/}; id=${id%.tsv}; awk -F'\t' -v id="$id" '{print id"\t"$0}' "$s" >> "$W/subs.tsv"; done
   # 3. failures.csv and not-collected.csv
-  awk -F'\t' -v OFS=, 'function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
+  awk -F'\t' -v OFS=, 'function un(s,  o,i,c,d){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\\" && i<length(s)){d=substr(s,++i,1); o=o (d=="t"?"\t":(d=="n"?"\n":d))} else o=o c} return o} function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
     FILENAME==ARGV[1] && FNR==1 {print "seq,item_id,domain,what,status,reason,exit_code,duration_ms,detail"; next}
     FILENAME==ARGV[1] { if ($8=="FAILED"||$8=="TIMEOUT"||$8=="DENIED") print $1,$2,$3,q($6),$8,$9,$10,$13,q($16); next }
-    FILENAME==ARGV[2] { s=$2; if (s!="OK" && s!="EMPTY" && s!="CHANGED_DURING_COPY" && s!="NOT_FOUND" && s !~ /^SKIPPED/) print "-",$1,"-",q($3),s,s,"-","-",q($21); next }
+    FILENAME==ARGV[2] { s=$2; if (s!="OK" && s!="EMPTY" && s!="CHANGED_DURING_COPY" && s!="NOT_FOUND" && s !~ /^SKIPPED/) print "-",$1,"-",q(un($3)),s,s,"-","-",q($21); next }
     FILENAME==ARGV[3] { if ($2=="FAILED"||$2=="DENIED"||$2=="TIMEOUT") print "-",$1,"-",q($4),$2,$3,"-","-","" }' "$I" "$W/copies.tsv" "$W/subs.tsv" > "$C/failures.csv"
-  awk -F'\t' -v OFS=, 'function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
+  awk -F'\t' -v OFS=, 'function un(s,  o,i,c,d){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\\" && i<length(s)){d=substr(s,++i,1); o=o (d=="t"?"\t":(d=="n"?"\n":d))} else o=o c} return o} function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
     FILENAME==ARGV[1] && FNR==1 {print "item_id,domain,searched_path_or_command,status,reason,detail"; next}
     FILENAME==ARGV[1] { if ($8=="NOT FOUND"||$8=="SKIPPED"||$8=="EMPTY") print $2,$3,q($6),$8,$9,q($16); next }
-    FILENAME==ARGV[2] { if ($2=="NOT_FOUND") print $1,"-",q($3),"NOT FOUND","NOT_FOUND",q($21); else if ($2 ~ /^SKIPPED/) print $1,"-",q($3),"SKIPPED",$2,q($21); next }
+    FILENAME==ARGV[2] { if ($2=="NOT_FOUND") print $1,"-",q(un($3)),"NOT FOUND","NOT_FOUND",q($21); else if ($2 ~ /^SKIPPED/) print $1,"-",q(un($3)),"SKIPPED",$2,q($21); next }
     FILENAME==ARGV[3] { if ($2=="NOT FOUND"||$2=="SKIPPED") print $1,"-",q($4),$2,$3,"" }' "$I" "$W/copies.tsv" "$W/subs.tsv" > "$C/not-collected.csv"
   # 4. tools-used.csv
   { echo "tool,origin,path,sha256,self_test,integrity,used_by_items,crashed_in_items"
@@ -33,7 +33,7 @@ write_custody_files() {
   # 5. manifest.csv: every file in the evidence folder with SHA-256 + MD5, linked to its item and source
   c0f-copy -D -R "$R" > "$W/digest.tsv" 2>/dev/null
   awk -F'\t' -v OFS=, -v root="$R" -v name="$NAME" -v doms="$DOMAINS" '
-    function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
+    function un(s,  o,i,c,d){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\\" && i<length(s)){d=substr(s,++i,1); o=o (d=="t"?"\t":(d=="n"?"\n":d))} else o=o c} return o} function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
     BEGIN{ n=split(doms,D," "); for(i=1;i<=n;i++){ split(D[i],kv,":"); DIR[kv[1]]=kv[2] } }
     FILENAME==ARGV[1] { if (FNR==1) next; iid[$2]=$2; idom[$2]=$3; iend[$2]=$12; ist[$2]=$8; irs[$2]=$9; iint[$2]=$15; icmd[$2]=$6
                         if ($7!="-" && $4!="COPY") outs[$7]=$2; next }
@@ -42,14 +42,14 @@ write_custody_files() {
       if ($4!="f") next
       p=$2; rel=substr(p, length(root)+2); md5=$20; sub(/.*md5=/,"",md5); sub(/;.*/,"",md5)
       id="-"; meth="OTHER"; src="-"; ssha=""; om=oc=oa=ob=ou=og=omo=oin=""; st="OK"; rs="-"
-      if (rel in cp) { id=cp[rel]; meth="COPY"; src=csrc[rel]; ssha=csha[rel]; om=cm[rel]; oc=cc[rel]; oa=ca[rel]; ob=cb[rel]; ou=cu[rel]; og=cg[rel]; omo=cmo[rel]; oin=cin[rel]; st=cst[rel] }
+      if (rel in cp) { id=cp[rel]; meth="COPY"; src=un(csrc[rel]); ssha=csha[rel]; om=cm[rel]; oc=cc[rel]; oa=ca[rel]; ob=cb[rel]; ou=cu[rel]; og=cg[rel]; omo=cmo[rel]; oin=cin[rel]; st=cst[rel] }
       else if (rel in outs) { id=outs[rel]; meth="CAPTURE"; src=icmd[id] }
       else { best=""; for (o in outs) if (index(rel, o "/")==1 && length(o)>length(best)) best=o; if (best!="") { id=outs[best]; meth="CAPTURE"; src=icmd[id] }
              else if (rel ~ /^99_custody\//) { meth="CUSTODY" } else if (rel ~ /\.stderr\.txt$/) { meth="STDERR" } }
       if (rel ~ /\.stderr\.txt$/) meth="STDERR"
       dom=(id in idom)?idom[id]:"-"; ce=(id in iend)?iend[id]:""; ti=(id in iint)?iint[id]:"-"
-      seq++; print seq, id, dom, meth, q(src), q(name "/" rel), $5, $19, md5, ssha, om, oc, oa, ob, ou, og, omo, oin, ce, st, rs, ti, q($20) ; next }
-    FILENAME==ARGV[4] { if ($2!="OK" && $2!="EMPTY" && $2!="CHANGED_DURING_COPY") { seq++; print seq, $1, (($1 in idom)?idom[$1]:"-"), "NOT_COLLECTED", q($3), "", "", "", "", "", "", "", "", "", "", "", "", "", (($1 in iend)?iend[$1]:""), $2, $2, "-", q($21) } ; next }
+      seq++; print seq, id, dom, meth, q(src), q(name "/" un(rel)), $5, $19, md5, ssha, om, oc, oa, ob, ou, og, omo, oin, ce, st, rs, ti, q($20) ; next }
+    FILENAME==ARGV[4] { if ($2!="OK" && $2!="EMPTY" && $2!="CHANGED_DURING_COPY") { seq++; print seq, $1, (($1 in idom)?idom[$1]:"-"), "NOT_COLLECTED", q(un($3)), "", "", "", "", "", "", "", "", "", "", "", "", "", (($1 in iend)?iend[$1]:""), $2, $2, "-", q($21) } ; next }
     FILENAME==ARGV[5] { if (FNR==1) next; if ($8!="OK" && $8!="EMPTY") { seq++; print seq, $2, $3, "NOT_COLLECTED", q($6), "", "", "", "", "", "", "", "", "", "", "", "", "", $12, $8, $9, $15, q($16) } }
   ' "$I" "$W/copies.tsv" "$W/digest.tsv" "$W/copies.tsv" "$I" > "$C/manifest.csv"
   MAN_SHA=$(sha "$C/manifest.csv"); MAN_MD5=$(md5sum "$C/manifest.csv" | cut -c1-32)
@@ -62,7 +62,9 @@ write_custody_files() {
     echo "Host            : $HOST (raw hostname: $HOST_RAW)   IP: $HOST_IP"
     echo "Display name    : $DISPLAY_NAME"
     echo "OS              : $OS_NAME (ID=$OS_ID VERSION_ID=$OS_VERSION_ID, profile $OS_PROFILE) kernel $(uname -r) arch $ARCH"
-    echo "Case / examiner : $CASE / $EXAMINER"
+    echo "Case ID         : $CASE"
+    echo "Incident name   : $INCIDENT"
+    echo "Collector name  : $EXAMINER"
     echo "Started (UTC)   : $RUN_START_UTC   local: $RUN_START_LOCAL"
     echo "Finished (UTC)  : $RUN_END_UTC   local: $RUN_END_LOCAL"
     echo "Output folder   : $OUTDIR (on the examined system: $( [ "$OUT_EXTERNAL" = YES ] && echo no || echo YES); filesystem $OUT_FSTYPE)"
@@ -96,10 +98,11 @@ write_custody_files() {
     echo "CHAIN OF CUSTODY - Corpus-0mnia Forensics (C0F) $C0F_VERSION"
     echo "KIT INTEGRITY: $KIT_INTEGRITY${KIT_CHANGED:+ (KIT CHANGED DURING RUN)}    COLLECTION STATUS: $RUN_STATUS"
     echo
-    echo "Case number          : $CASE"
-    echo "Examiner             : $EXAMINER"
+    echo "Case ID               : $CASE"
+    echo "Incident name         : $INCIDENT"
+    echo "Collector name        : $EXAMINER"
     echo "Run as               : $C0F_EUSER (uid $C0F_EUID), invoked by $C0F_INVOKER"
-    echo "Examiner notes       : start: ${NOTE_START:--} | end: ${NOTE_END:--}"
+    echo "Collector notes      : start: ${NOTE_START:--} | end: ${NOTE_END:--}"
     echo
     echo "HOST"
     echo "  hostname (short/raw): $HOST / $HOST_RAW ${HOST_NOTE:+($HOST_NOTE)}"

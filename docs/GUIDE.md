@@ -66,10 +66,11 @@ a kit you verified yourself. Other results (QUESTIONABLE, COMPROMISED) are expla
 | Prompt | What to type | Example |
 |---|---|---|
 | `Save output to [/media/usb/C0F-KIT/demo-server]:` | Enter = accept the folder in brackets, or type another folder | *(Enter)* |
-| `Case / ticket number:` | your case or ticket ID (not asked when `--case` is given) | `IR-2026-0042` |
-| `Examiner name:` | your name (not asked when `--examiner` is given) | `J. Analyst` |
+| `Case ID (letters/digits . _ -), Enter = <date-time stamp>:` | your case or ticket ID; letters, digits, dot, underscore, dash only (not asked when `--case` is given) | `IR-2026-0042` |
+| `Incident name (free text), Enter = C0F for Linux on <date time>:` | name of the incident or case (not asked when `--incident` is given) | `Case on XYZ123. Ltd` |
+| `Collector name, Enter = anonymous:` | your name or alias (not asked when `--collector` is given) | `J. Analyst` |
 | `Current time from a TRUSTED clock (phone/GPS), UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip:` | the UTC time from your phone/GPS | `2026-11-18 10:16:49` |
-| `Examiner note (free text, Enter to skip):` | why you collect, ticket context | `web shell alert from WAF on demo-server` |
+| `Collector note (free text, Enter to skip):` | why you collect, ticket context | `web shell alert from WAF on demo-server` |
 
 Between the questions C0F tests every kit tool on this server (`Self-test of kit tools`) and estimates the size.
 
@@ -121,7 +122,7 @@ If an item reaches its time limit you are asked what to do - see [section 3](#3-
 
 ```
 Current time from a TRUSTED clock again (UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip): 2026-11-18 10:18:35
-Examiner closing note (Enter to skip): collection done, archive handed to SOC
+Collector closing note (Enter to skip): collection done, archive handed to SOC
 [C0F] Creating encrypted archive (7-Zip AES-256, file names encrypted) ...
 ```
 
@@ -215,10 +216,10 @@ Options:
 ## 4. Unattended run (no questions)
 
 ```
-$ sudo ./c0f --yes --case IR-2026-0042 --examiner "J. Analyst" --out /mnt/evidence
+$ sudo ./c0f --yes --case IR-2026-0042 --incident "Case on XYZ123. Ltd" --collector "J. Analyst" --out /mnt/evidence
 ```
 
-`--yes` needs `--case` and `--examiner`. The warning screen is still printed (and written to the log), followed by
+`--yes` asks nothing: anything not given gets its default (case ID = date-time stamp, incident name = `C0F for Linux on <date time>`, collector name = `anonymous`). The warning screen is still printed (and written to the log), followed by
 `[C0F] --yes given: continuing.` Useful for remote execution (SSH, EDR live-response shell) and scheduled runs.
 Without a terminal and without `--yes` C0F cannot ask for YES and stops (see the table below).
 
@@ -229,8 +230,8 @@ Without a terminal and without `--yes` C0F cannot ask for YES and stops (see the
 | Option | Effect |
 |---|---|
 | `--out DIR` | output folder (default: `<kit folder>/<HOSTNAME>`) |
-| `--case ID`, `--examiner NAME` | answers for the first two questions |
-| `--yes` | no questions (needs `--case` and `--examiner`) |
+| `--case ID`, `--incident NAME`, `--collector NAME` | answers for the three case questions (`--examiner` = `--collector`); case ID: letters, digits `. _ -`, max 64 |
+| `--yes` | no questions (defaults for anything not given) |
 | `--password TEXT` / `--password-prompt` | own archive password instead of the short hostname |
 | `--no-ram` | no RAM image (saves RAM-size disk space and time) |
 | `--no-swap`, `--no-pcap`, `--no-timeline`, `--no-e2image`, `--no-container-export`, `--no-process-dumps`, `--no-db-binlogs`, `--no-db-wal`, `--no-db-data`, `--no-screenshot`, `--no-clipboard` | turn off one large or intrusive part (all are ON by default) |
@@ -262,10 +263,10 @@ Messages in the tables are copied from real runs of C0F 1.0.0. The "During colle
 | `./c0f --pcap-seconds abc` | `[C0F] --pcap-seconds needs a number` | give seconds, e.g. `--pcap-seconds 30` | 2 |
 | `./c0f --since 30days` | `[C0F] --since needs a number of days` | e.g. `--since 30` | 2 |
 | `./c0f --timeout-factor 0` | `[C0F] --timeout-factor needs a whole number from 1 to 100` | e.g. `--timeout-factor 3` | 2 |
-| `./c0f --yes --out /evidence` | `[C0F] ERROR --yes needs --case and --examiner` | add `--case ID --examiner NAME` | 2 |
+| `./c0f --yes --case "my case!"` | `[C0F] ERROR --case may contain only letters, digits, dot, underscore and dash` | use a case ID such as `my-case` | 2 |
 | `./c0f` as a normal user, no sudo on the server | `[C0F] ERROR C0F must run as root (uid 0). No sudo found. Log in as root and run: /kit/c0f` | log in as root | 2 |
 | `./c0f` as a normal user with sudo | `[C0F] Not running as root: re-starting with sudo (/usr/bin/sudo).` then the sudo password prompt | type your sudo password | - |
-| no terminal (e.g. a remote command) and no `--yes` | `[C0F] No terminal to answer the question. For an unattended run use: --yes --case ID --examiner NAME` then `[C0F] Aborted by operator before collection.` | use `--yes --case --examiner` | 2 |
+| no terminal (e.g. a remote command) and no `--yes` | `[C0F] No terminal to answer the question. For an unattended run use: --yes` then `[C0F] Aborted by operator before collection.` | use `--yes` | 2 |
 | `YES` not typed at the warning screen | `[C0F] Aborted by operator before collection.` | run again and type `YES` | 2 |
 
 ### Output folder problems (nothing is collected)

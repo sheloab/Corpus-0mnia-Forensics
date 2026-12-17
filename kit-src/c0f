@@ -5,6 +5,14 @@
 # Uses only shell built-ins, so it works on a minimal system. If this host has no /bin/sh at all, run:
 #   ./bin/x86_64/busybox sh ./c0f.sh      (or bin/aarch64, bin/armv7)
 case "$0" in */*) K=${0%/*};; *) K=.;; esac
+if [ ! -d "$K/bin" ]; then   # started through a symlink: follow it (readlink is only needed in this rare case)
+  L=$(readlink -f "$0" 2>/dev/null) && case "$L" in */*) [ -d "${L%/*}/bin" ] && K=${L%/*};; esac
+fi
+if [ ! -d "$K/bin" ]; then
+  echo "[C0F] ERROR: the kit folder was not found next to $0 (no bin/ folder in $K)." >&2
+  echo "[C0F] Start c0f from inside the kit folder (cd C0F-KIT && ./c0f), or give the full path of the kit's c0f file." >&2
+  exit 3
+fi
 for A in x86_64 aarch64 armv7; do
   B="$K/bin/$A/busybox"
   if [ -f "$B" ] && "$B" true >/dev/null 2>&1; then exec "$B" sh "$K/c0f.sh" --arch "$A" "$@"; fi

@@ -110,6 +110,17 @@ o.append(banner)
 o.append(f"\n  Corpus-0mnia Forensics (C0F) {V} - README\n  Linux live-response evidence collector: one script + a trusted, signed static toolkit.\n")
 o.append("CONTENTS\n  1 What this is          5 How to run             9 After collection        13 Version history\n  2 Before you start      6 What it collects      10 Troubleshooting\n  3 Kit contents          7 What it changes       11 Standards and references\n  4 Verify the kit        8 Output                12 Sources and licenses")
 
+o.append("")
+o.append("  ============================================================================")
+o.append("  IMPORTANT - STORAGE: A COLLECTION NEEDS EXTRA DISK SPACE")
+o.append("  ============================================================================")
+for t in ["Running C0F writes the evidence to disk BEFORE it is packed: the result folder and the final archive exist at the same time, so plan for about TWICE the collected size, plus the size of the RAM image (as large as the installed RAM) unless you use --no-ram.",
+          "A small server needs a few GB. A busy server (many logs, databases, containers, large filesystems) can need tens or hundreds of GB. Example from a test run on a 128 GB RAM host without a RAM image: 13 GB of collected files, a 193 MB archive.",
+          "Put the output on a SEPARATE disk (USB disk, network share): --out /mnt/evidence. Do not fill the disk you are examining: it overwrites free space (deleted data) and can stop the system.",
+          "The start screen shows an estimate and the free space. C0F stops cleanly when free space runs low (items are then listed as 'Not run (no space)'); everything collected so far is still archived.",
+          "To reduce the size: --no-ram, --no-swap, --no-pcap, --no-timeline, --no-e2image, --no-container-export, --no-db-data, --no-process-dumps."]:
+    o.append(wrap(t, 4, "  - "))
+o.append("")
 o.append(h1("1. WHAT THIS IS"))
 o.append(wrap("C0F collects evidence from a RUNNING Linux system (live response) and packs it into one encrypted 7-Zip archive with a manifest (SHA-256 + MD5 of every file), a report of what was and was not collected with the reason, and a chain-of-custody record. It runs on any Linux distribution and version on x86_64, aarch64 and armv7, including minimal installations: every generic tool comes from this kit (static binaries), so the result does not depend on (possibly tampered) programs of the examined server. Programs that exist only when a product is installed on the server (systemctl, rpm, dpkg, docker daemon tools, nginx -T, ...) are taken from the server, clearly marked UNTRUSTED_TOOL, and their hashes are recorded."))
 o.append("")
@@ -135,7 +146,7 @@ o.append("""  C0F-KIT/
     share/magic.mgc     database for 'file'
     SHA256SUMS          SHA-256 of every kit file;  SHA256SUMS.minisig  its minisign signature;  minisign.pub
     BUILDINFO.txt       how and from what the kit was built, test results;   LICENSES/   license texts
-    docs/               GUIDE.md (step by step, messages, durations), REFERENCE.md (every item + tools), VERIFY.md
+    docs/               STEP-BY-STEP.md (start here), GUIDE.md (messages, durations), REFERENCE.md (every item + tools), VERIFY.md
     README.txt          this file""")
 o.append("")
 o.append(wrap("C0F's own helpers (source included in the build records): c0f-copy (evidence copy with O_NOATIME, statx metadata incl. birth time recorded BEFORE reading, SHA-256 of the bytes read, change detection, sparse-aware, FAT32-safe splitting, metadata-only and digest modes, bodyfile output); c0f-logins (utmp/wtmp/btmp, lastlog, faillog parser independent of the C library, with anomaly flags); c0f-memdump (process memory through /proc/PID/mem); c0f-sshkey (SSH key inventory and fingerprints without ssh-keygen, never prints secret material); c0f-x11 (X11 clipboard, window list, screenshot without Xlib).", 4, "  "))
@@ -182,8 +193,9 @@ o.append("""  1. Mount/copy the kit on the server (keep the folder structure). T
   2. Start it as root:   sudo ./c0f            (no /bin/sh on the host?  ./bin/x86_64/busybox sh ./c0f.sh)
      If not started as root, C0F restarts itself with sudo; without root it stops.
   3. Answer the prompts, in this order (Enter accepts the value in [brackets] or skips):
-       Save output to [<kit folder>/<HOSTNAME>]   Case / ticket number   Examiner name
-       Current time from a TRUSTED clock (UTC)    Examiner note
+       Save output to [<kit folder>/<HOSTNAME>]   Case ID   Incident name   Collector name
+       (Enter at Case ID / Incident / Collector = default: date-time stamp / "C0F for Linux on <date time>" / anonymous)
+       Current time from a TRUSTED clock (UTC)    Collector note
      Read the warning screen and type YES (anything else aborts, exit code 2).
   4. Wait. Progress is shown per domain; every failure is a WARN line and the run continues.
      Time limits: every item has one (10 s to 8 h). When an item reaches it in an interactive run, C0F asks:
@@ -191,16 +203,18 @@ o.append("""  1. Mount/copy the kit on the server (keep the folder structure). T
        no answer within 2 minutes = stop. --timeout-factor N multiplies all limits; --no-timeout-prompt never asks.
   5. At the end: trusted time again and a closing note (Enter skips), then note the archive path, SHA-256 and
      password shown on screen (section 8).
-  Step-by-step guide with real screen output, error messages and duration estimates: docs/GUIDE.md.
+  Short step-by-step guide: docs/STEP-BY-STEP.md. Real screen output, error messages and duration estimates: docs/GUIDE.md.
   What every item collects, with the command/tool it uses: docs/REFERENCE.md.
 
-  Non-interactive:  sudo ./c0f --yes --case IR-2026-001 --examiner "J. Doe" --out /mnt/usb/evidence
+  Non-interactive:  sudo ./c0f --yes --out /mnt/usb/evidence     (add --case ID --incident "NAME" --collector "NAME" if you want them)
 
   Options""")
 o.append(textwrap.indent("""--out DIR                 output folder (default: <kit folder>/<HOSTNAME>)
 --work DIR                working folder (default: inside the output folder)
---case ID / --examiner NAME    case details (asked when missing)
---yes                     no questions (needs --case and --examiner)
+--case ID                 case ID: letters, digits . _ - only, max 64 (default: date-time stamp)
+--incident NAME           incident name, free text, max 120 (default: C0F for Linux on <date time>)
+--collector NAME          collector name, free text, max 64 (default: anonymous; --examiner is the same)
+--yes                     no questions (anything not given gets its default)
 --timeout-factor N        multiply every item time limit by N (1-100)
 --no-timeout-prompt       never ask at a time limit (stop the item, keep partial output)
 --since DAYS              window for 'recently changed' summaries (default 30)
@@ -308,6 +322,7 @@ for t in ["Copy the whole output folder to your workstation (scp -r, or unmount 
           "Verify the archive hash against the .sha256 file and the value shown on screen; record it in your custody form.",
           "Store the archive in a restricted location (it contains secrets). The password (hostname) is weak by design - it only prevents accidental opening and automatic scanning.",
           "If the output was written to the examined server, delete it only after the copy is verified, and record the deletion.",
+          "Browse the result: extract the archive, open report-viewer.html (kit folder) in a browser and choose the extracted folder. The page re-computes the SHA-256 of every file and compares it with manifest.csv: a changed, missing or unlisted file gets a red warning (the file can still be opened). The check runs only in the browser.",
           "Analysis tips: manifest.csv links every file to its source; timeline/bodyfile.txt works with mactime/plaso; the RAM image (LiME format) works with Volatility 3; fs-metadata/*.e2i with debugfs and The Sleuth Kit."]:
     o.append(wrap(t, 4, "  - "))
 
@@ -348,7 +363,8 @@ o.append("")
 o.append(wrap("Changes made for C0F: chkrootkit's chkwtmp, chklastlog and chkutmp are compiled against a header with the real glibc login-record layout (musl's own layout differs, which made the stock build misread wtmp); chkwtmp's long/time_t cast is fixed for 32-bit ARM. util-linux last/utmpdump, coreutils who and procps w are NOT shipped because musl's utmp functions are stubs (they returned empty or wrong data in tests); login records are read with c0f-logins instead, and the server's own last/who/w are run as a cross-check.", 2, "  "))
 
 o.append(h1("13. VERSION HISTORY"))
-o.append(f"  {V}  first release: 23 domains, {len(rows)} catalog items, 3 architectures, signed kit. Build details: BUILDINFO.txt")
+o.append(f"  1.0.2  manifest records file names with a backslash correctly; collector.log in the archive equals its manifest hash; the report viewer checks every file against the manifest and warns on any difference; a storage warning is added; the launcher works when started through a symbolic link.")
+o.append(f"  1.0.0  first release: 23 domains, {len(rows)} catalog items, 3 architectures, signed kit. Build details: BUILDINFO.txt")
 o.append("")
 open(f"{K}/README.txt", "w", encoding="utf-8").write("\n".join(o) + "\n")
 print(f"README.txt: {sum(1 for _ in open(f'{K}/README.txt'))} lines")

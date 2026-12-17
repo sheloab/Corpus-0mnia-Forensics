@@ -36,9 +36,10 @@ Usage: sudo ./c0f [options]
 Collection control
   --out DIR                 output folder (default: <kit folder>/<HOSTNAME>)
   --work DIR                working folder (default: inside the output folder)
-  --case ID                 case / ticket number (asked if not given)
-  --examiner NAME           examiner name (asked if not given)
-  --yes                     do not ask questions (requires --case and --examiner)
+  --case ID                 case ID: letters, digits, . _ - only, max 64 (default: date-time stamp)
+  --incident NAME           incident / case name, free text, max 120 (default: "C0F for Linux on <date-time>")
+  --collector NAME          collector name, free text, max 64 (default: anonymous); --examiner is the same
+  --yes                     do not ask questions (anything not given gets its default)
   --since DAYS              "recently changed" window for summaries (default 30)
   --password TEXT           archive password (default: short hostname)
   --password-prompt         ask for the archive password
@@ -61,7 +62,7 @@ Other
 USAGE
 }
 
-OPT_YES=0; OPT_OUT=""; OPT_WORK=""; OPT_CASE=""; OPT_EXAMINER=""; OPT_SINCE=30; OPT_PW=""; OPT_PWPROMPT=0
+OPT_YES=0; OPT_OUT=""; OPT_WORK=""; OPT_CASE=""; OPT_EXAMINER=""; OPT_INCIDENT=""; OPT_SINCE=30; OPT_PW=""; OPT_PWPROMPT=0
 OPT_PCAPSEC=60; OPT_KUBECONFIG=""; OPT_DRY=0; OPT_SELFTEST=0; OPT_FORCE=""; OPT_KEEP=0; OPT_NOBANNER=0; OPT_TFACTOR=1; OPT_TPROMPT=1
 C0F_OPT_RAM=1; C0F_OPT_SWAP=1; C0F_OPT_PCAP=1; C0F_OPT_TIMELINE=1; C0F_OPT_E2IMAGE=1; C0F_OPT_CEXPORT=1
 C0F_OPT_DBBINLOG=1; C0F_OPT_DBWAL=1; C0F_OPT_DBDATA=1; C0F_OPT_PDUMP=1; C0F_OPT_SCREENSHOT=1; C0F_OPT_CLIPBOARD=1
@@ -72,7 +73,8 @@ while [ $# -gt 0 ]; do
     --out) OPT_OUT=$2; shift;;
     --work) OPT_WORK=$2; shift;;
     --case) OPT_CASE=$2; shift;;
-    --examiner) OPT_EXAMINER=$2; shift;;
+    --examiner|--collector) OPT_EXAMINER=$2; shift;;
+    --incident) OPT_INCIDENT=$2; shift;;
     --since) OPT_SINCE=$2; shift;;
     --password) OPT_PW=$2; shift;;
     --password-prompt) OPT_PWPROMPT=1;;
@@ -389,17 +391,24 @@ nblk=$(echo $KIT_BLOCKED | "$BB" wc -w); [ "$nblk" -gt 0 ] && warn "$nblk kit to
 # ------------------------------------------------------------------------------------------------
 # 7. Case details, estimate, start warning
 # ------------------------------------------------------------------------------------------------
-CASE=$OPT_CASE; EXAMINER=$OPT_EXAMINER; TRUSTED_START=""; NOTE_START=""
+CASE=$OPT_CASE; EXAMINER=$OPT_EXAMINER; INCIDENT=$OPT_INCIDENT; TRUSTED_START=""; NOTE_START=""
+_stamp=$(date '+%Y%m%d-%H%M%S'); _stampr=$(date '+%Y-%m-%d %H:%M:%S')
+# free text: drop control characters and shell-hostile quoting; case ID: letters, digits . _ - only
+clean_text() { printf '%s' "$1" | "$BB" tr -d '\000-\037\177' | "$BB" cut -c1-"$2"; }
+case_ok() { case $1 in ''|*[!A-Za-z0-9._-]*) return 1;; esac; [ "${#1}" -le 64 ]; }
+[ -z "$CASE" ] || case_ok "$CASE" || die "--case may contain only letters, digits, dot, underscore and dash (max 64): '$CASE'" 2
 if [ "$OPT_YES" = 0 ] && [ "$OPT_DRY" = 0 ]; then
-  [ -n "$CASE" ] || { ask "Case / ticket number: " ""; CASE=$REPLY; }
-  [ -n "$EXAMINER" ] || { ask "Examiner name: " ""; EXAMINER=$REPLY; }
+  while :; do [ -n "$CASE" ] && break; ask "Case ID (letters/digits . _ -), Enter = $_stamp: " "$_stamp"; if case_ok "$REPLY"; then CASE=$REPLY; else echo "  Only letters, digits, dot, underscore, dash (max 64). Try again."; fi; done
+  [ -n "$INCIDENT" ] || { ask "Incident name (free text), Enter = C0F for Linux on $_stampr: " ""; INCIDENT=$REPLY; }
+  [ -n "$EXAMINER" ] || { ask "Collector name, Enter = anonymous: " ""; EXAMINER=$REPLY; }
   ask "Current time from a TRUSTED clock (phone/GPS), UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip: " ""; TRUSTED_START=$REPLY
   [ -n "$TRUSTED_START" ] && TRUSTED_START_SERVER=$(utc)
-  ask "Examiner note (free text, Enter to skip): " ""; NOTE_START=$REPLY
-elif [ "$OPT_YES" = 1 ] && [ "$OPT_DRY" = 0 ]; then
-  { [ -n "$CASE" ] && [ -n "$EXAMINER" ]; } || die "--yes needs --case and --examiner" 2
+  ask "Collector note (free text, Enter to skip): " ""; NOTE_START=$REPLY
 fi
-log "case=$CASE examiner=$EXAMINER trusted_start=$TRUSTED_START note=$NOTE_START"
+[ -n "$CASE" ] || CASE=$_stamp
+INCIDENT=$(clean_text "${INCIDENT:-C0F for Linux on $_stampr}" 120); [ -n "$INCIDENT" ] || INCIDENT="C0F for Linux on $_stampr"
+EXAMINER=$(clean_text "${EXAMINER:-anonymous}" 64); [ -n "$EXAMINER" ] || EXAMINER=anonymous
+log "case=$CASE incident=$INCIDENT collector=$EXAMINER trusted_start=$TRUSTED_START note=$NOTE_START"
 
 say "Estimating size (rough) ..."
 EST_KB=$(estimate_kb 2>/dev/null); EST_KB=${EST_KB:-0}
@@ -443,7 +452,7 @@ else
   printf 'Type YES to continue, anything else to abort: '; ans=""
   if [ -t 0 ]; then read -r ans || ans=""; else { read -r ans </dev/tty; } 2>/dev/null || ans=""; fi
   if [ "$ans" != YES ]; then
-    [ -t 0 ] || [ -n "$ans" ] || { echo; say "No terminal to answer the question. For an unattended run use: --yes --case ID --examiner NAME"; }
+    [ -t 0 ] || [ -n "$ans" ] || { echo; say "No terminal to answer the question. For an unattended run use: --yes (optional: --case ID --incident NAME --collector NAME)"; }
     say "Aborted by operator before collection."; rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; exit 2
   fi
   log "start warning acknowledged by operator (typed YES)"
@@ -696,15 +705,22 @@ TRUSTED_END=""; NOTE_END=""
 if [ "$OPT_YES" = 0 ] && [ "${C0F_INT2:-0}" = 0 ]; then
   ask "Current time from a TRUSTED clock again (UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip): " ""; TRUSTED_END=$REPLY
   [ -n "$TRUSTED_END" ] && TRUSTED_END_SERVER=$(utc)
-  ask "Examiner closing note (Enter to skip): " ""; NOTE_END=$REPLY
+  ask "Collector closing note (Enter to skip): " ""; NOTE_END=$REPLY
 fi
-export RUN_STATUS KIT_INTEGRITY KIT_SIG KIT_SUMS_SHA KIT_PUBKEY KIT_CHANGED HOST HOST_RAW HOST_IP NAME DISPLAY_NAME CASE EXAMINER
+export RUN_STATUS KIT_INTEGRITY KIT_SIG KIT_SUMS_SHA KIT_PUBKEY KIT_CHANGED HOST HOST_RAW HOST_IP NAME DISPLAY_NAME CASE EXAMINER INCIDENT
 export RUN_START_UTC RUN_END_UTC RUN_START_LOCAL RUN_END_LOCAL TRUSTED_START TRUSTED_START_SERVER TRUSTED_END TRUSTED_END_SERVER NOTE_START NOTE_END
 export C0F_INVOKER C0F_EUSER C0F_EUID OUTDIR WORKBASE OUT_FSTYPE OUT_EXTERNAL ORIG_ARGS PW_SRC OPT_FORCE APPLET_MODE HOST_NOTE
 export N_PART N_OK N_EMPTY N_NF N_FAIL N_TO N_DEN N_SKIP NITEMS C0F_WARNINGS N_NOTRUN LOWSPACE
+# per-run HTML report (viewer page with this run stamped in; no collected data inside; lives in the archive)
+if [ -f "$KIT/report-viewer.html" ] && case " $KIT_BLOCKED " in *" report-viewer.html "*) false;; *) true;; esac; then
+  _rh=$(printf '%s' "$HOST" | "$BB" tr -d '"\\<>&|\n\r'); _rt=$(printf '%s' "$RUN_START_LOCAL" | "$BB" cut -c1-19); _rc=$(printf '%s' "$CASE" | "$BB" tr -d '"\\<>&|\n\r'); _ri=$(printf '%s' "$INCIDENT" | "$BB" tr -d '"\\<>&|\n\r')
+  _rf="C0F Linux $_rh-$(printf '%s' "$_rt" | "$BB" sed 's/-//g; s/:/-/g')"; _rf=$(printf '%s' "$_rf" | "$BB" tr '/' '_').html
+  _meta="{\"os\":\"linux\",\"host\":\"$_rh\",\"started\":\"$_rt\",\"case\":\"$_rc\",\"incident\":\"$_ri\",\"kit\":\"c0f.sh $C0F_VERSION\"}"
+  if "$BB" sed -e "s|/\*C0F-META\*/{[^}]*}|/*C0F-META*/$_meta|" -e "s|<title>[^<]*</title>|<title>C0F Linux $_rh</title>|" "$KIT/report-viewer.html" > "$OUTROOT/$_rf" 2>>"$C0F_LOG" && [ -s "$OUTROOT/$_rf" ]; then log "HTML report written: $_rf"; else warn "HTML report could not be written"; rm -f "$OUTROOT/$_rf"; fi
+fi
 cp "$C0F_LOG" "$CUST/collector.log"
 write_custody_files "$OUTROOT" "$T"         # manifest.csv, failures.csv, not-collected.csv, tools-used.csv, report.txt, chain-of-custody.txt
-log "custody files written"; cp "$C0F_LOG" "$CUST/collector.log"
+log "custody files written"   # collector.log is NOT copied again: the archived copy must equal the hash in manifest.csv
 
 # archive -------------------------------------------------------------------------------------------
 say "Creating encrypted archive (7-Zip AES-256, file names encrypted) ..."
@@ -752,7 +768,7 @@ if [ -f "$ARC" ]; then
   for v in "${ARC%.001}"*; do [ -f "$v" ] || continue
     printf '%s  %s\n' "$(sha256sum "$v" | cut -c1-64)" "${v##*/}"; done > "$OUTDIR/$NAME.sha256"
   for v in "${ARC%.001}"*; do [ -f "$v" ] || continue
-    printf 'MD5 %s  %s\n' "$(md5sum "$v" | cut -c1-32)" "${v##*/}"; done >> "$OUTDIR/$NAME.sha256"
+    printf '# MD5 %s  %s\n' "$(md5sum "$v" | cut -c1-32)" "${v##*/}"; done >> "$OUTDIR/$NAME.sha256"
   ARC_SHA=$("$BB" head -n 1 "$OUTDIR/$NAME.sha256" | "$BB" cut -c1-64)
   ARC_SIZE=$(du -ck "${ARC%.001}"* 2>/dev/null | "$BB" tail -n 1 | "$BB" awk '{print $1}')
 fi

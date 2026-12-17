@@ -39,6 +39,7 @@ old, new or damaged systems without trusting the programs installed on the serve
 
 | Document | Content |
 |---|---|
+| [docs/STEP-BY-STEP.md](docs/STEP-BY-STEP.md) | **start here**: download, verify, run with one command, read the result |
 | [docs/GUIDE.md](docs/GUIDE.md) | step by step with real input and output, the time-limit question, unattended runs, every error and warning with its fix, exit codes, **how long a run takes** for small to very large servers, disk space |
 | [docs/REFERENCE.md](docs/REFERENCE.md) | everything C0F collects: all 227 items with command, kit tools, server programs used, output file and time limit; list of kit tools |
 | [docs/DEMO.md](docs/DEMO.md) | full transcript of the demo run, plus the animated and the interactive demo |
