@@ -264,7 +264,7 @@ Messages in the tables are copied from real runs of C0F 1.0.0. The "During colle
 | `./c0f --since 30days` | `[C0F] --since needs a number of days` | e.g. `--since 30` | 2 |
 | `./c0f --timeout-factor 0` | `[C0F] --timeout-factor needs a whole number from 1 to 100` | e.g. `--timeout-factor 3` | 2 |
 | `./c0f --yes --case "my case!"` | `[C0F] ERROR --case may contain only letters, digits, dot, underscore and dash` | use a case ID such as `my-case` | 2 |
-| `./c0f` as a normal user, no sudo on the server | `[C0F] ERROR C0F must run as root (uid 0). No sudo found. Log in as root and run: /kit/c0f` | log in as root | 2 |
+| `./c0f` as a normal user, no sudo rights | `[C0F] WARNING: C0F is NOT running as root.` (explains what will be missing) | collection continues; for the full result log in as root or use sudo | 0/1 |
 | `./c0f` as a normal user with sudo | `[C0F] Not running as root: re-starting with sudo (/usr/bin/sudo).` then the sudo password prompt | type your sudo password | - |
 | no terminal (e.g. a remote command) and no `--yes` | `[C0F] No terminal to answer the question. For an unattended run use: --yes` then `[C0F] Aborted by operator before collection.` | use `--yes` | 2 |
 | `YES` not typed at the warning screen | `[C0F] Aborted by operator before collection.` | run again and type `YES` | 2 |
@@ -283,9 +283,8 @@ Messages in the tables are copied from real runs of C0F 1.0.0. The "During colle
 | Situation | C0F prints | Meaning / fix | Exit |
 |---|---|---|---|
 | a non-core kit program was changed or is missing | `[C0F] KIT INTEGRITY: QUESTIONABLE` + `bin/x86_64/lsns  MODIFIED  NOT_USED` + `[C0F] WARN 1 kit tool(s) not usable on this host: lsns (server programs will be used where they exist)` | the run continues without that program; affected results are marked in the report. Replace the kit with a verified copy for court-grade work | 0/1 |
-| a core file (`c0f.sh`, `lib/`, `busybox`, `minisign`, `sha256sum`, ...) was changed, or the signature is wrong | `[C0F] KIT INTEGRITY: COMPROMISED` + `c0f.sh  MODIFIED  STOP` + `[C0F] KIT VERIFICATION FAILED - collection NOT started` + `core problem: c0f.sh(MODIFIED)` + `[C0F] Details written to /evidence/C0F-KIT-VERIFY-FAILED_<time>.txt` | use a clean, verified kit. The details file lists every file with expected and found SHA-256 | 3 |
-| same, with `--force-untrusted-kit test` | `[C0F] --force-untrusted-kit ignored: the reason 'test' is too short (4 characters, at least 10 needed)` and the stop above | the reason must have at least 10 characters | 3 |
-| same, with `--force-untrusted-kit "lab test of a modified kit"` | `[C0F] WARN kit core verification failed (c0f.sh(MODIFIED)) - continuing because of --force-untrusted-kit: lab test of a modified kit` | runs with status COMPROMISED recorded everywhere; only for lab work | 0/1 |
+| a core file (`c0f.sh`, `lib/`, `busybox`, `minisign`, `sha256sum`, ...) was changed, or the signature is wrong | `[C0F] KIT INTEGRITY: COMPROMISED` + `[C0F] WARNING: KIT VERIFICATION FAILED - collection continues anyway (status COMPROMISED)` | the collection runs and the status is COMPROMISED in every report; verify the kit on another system | 0/1 |
+| same, with `--force-untrusted-kit "reason"` | same as above; the reason is recorded in the custody file | optional | 0/1 |
 | signed with another key | `release key : NOT the official C0F release key - this is not an official C0F release (private build or replaced kit)` | the kit is consistent, but not an official release: verify where it came from | - |
 | kit on a `noexec` mount, or unsupported CPU | `[C0F] ERROR: no kit BusyBox can run on this machine (supported: x86_64, aarch64, armv7).` | remount with exec, or copy the kit to an exec-allowed folder | 3 |
 

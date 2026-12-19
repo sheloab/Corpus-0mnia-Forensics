@@ -180,8 +180,8 @@ o.append("""  Trust comes from OUTSIDE the kit. Anyone may build and sign their 
   What happens on the server when something does not match (decision B):
     - signature fails, or a CORE file is modified/missing (c0f, c0f.sh, catalog.tsv, os-profile.tsv, lib/*,
       busybox, minisign, sha256sum, timeout, c0f-copy, date)  -> STOP before collecting (exit code 3); a file
-      <HOSTNAME>/C0F-KIT-VERIFY-FAILED_<time>.txt is written. Override only with
-      --force-untrusted-kit "<reason>"  (integrity status COMPROMISED, reason recorded in the custody file)
+      <HOSTNAME>/C0F-KIT-VERIFY-FAILED_<time>.txt is written. The collection still runs (evidence first);
+      the integrity status is COMPROMISED and the warning is recorded in the report and the custody file
     - other kit binary modified -> NOT executed; the server's program is used instead (QUESTIONABLE)
     - other kit binary missing  -> server's program instead (DEGRADED)
     - foreign file in bin/<arch>/ -> never executed, copied into the evidence (QUESTIONABLE)
@@ -226,7 +226,7 @@ o.append(textwrap.indent("""--out DIR                 output folder (default: <k
                           turn off large or intrusive parts (all ON by default)
 --dry-run                 list what would be collected on this host, collect nothing
 --self-test               verify the kit and test every kit tool on this host, then exit
---force-untrusted-kit "REASON"   continue although core kit verification failed (COMPROMISED)
+--force-untrusted-kit "REASON"   accepted for compatibility; a failed core verification never stops the run (status COMPROMISED)
 --keep-work               keep the working folder after the archive is verified
 --no-banner, --version, --help""", "      "))
 o.append("""
@@ -363,6 +363,7 @@ o.append("")
 o.append(wrap("Changes made for C0F: chkrootkit's chkwtmp, chklastlog and chkutmp are compiled against a header with the real glibc login-record layout (musl's own layout differs, which made the stock build misread wtmp); chkwtmp's long/time_t cast is fixed for 32-bit ARM. util-linux last/utmpdump, coreutils who and procps w are NOT shipped because musl's utmp functions are stubs (they returned empty or wrong data in tests); login records are read with c0f-logins instead, and the server's own last/who/w are run as a cross-check.", 2, "  "))
 
 o.append(h1("13. VERSION HISTORY"))
+o.append("  1.0.3  C0F no longer stops on an error: a failed kit check, a missing root right or a low disk now produce a clear warning and the collection continues (a failed kit check marks the status COMPROMISED). The output folder is created wherever C0F runs, with a fallback folder if it cannot be written, and the end notice shows the output folder and the HTML report location.")
 o.append(f"  1.0.2  manifest records file names with a backslash correctly; collector.log in the archive equals its manifest hash; the report viewer checks every file against the manifest and warns on any difference; a storage warning is added; the launcher works when started through a symbolic link.")
 o.append(f"  1.0.0  first release: 23 domains, {len(rows)} catalog items, 3 architectures, signed kit. Build details: BUILDINFO.txt")
 o.append("")

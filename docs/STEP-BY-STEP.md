@@ -12,10 +12,10 @@ The long version of every step, with real output, is in [GUIDE.md](GUIDE.md); ev
 
 ## Before you start (2 minutes)
 
-* You need **root** (or `sudo`) on the Linux system you want to examine, and approval from the system owner or incident lead.
+* Use **root** (or `sudo`) on the Linux system you want to examine, and get approval from the system owner or incident lead. Without root C0F still runs, but it warns first: some data (other users' files, process memory, the RAM image, parts of the logs and kernel details) cannot be collected, and the result may be incomplete.
 * Plan **disk space**: the working folder and the finished archive exist at the same time (about twice the collected size), plus the
   RAM image (as large as the installed memory). Use an **external disk or a network share** for the output, not the disk you examine.
-  The start screen shows the estimate and the free space; if space runs low the run stops cleanly and archives what it has.
+  The start screen shows the estimate and the free space. Low space is only a warning: C0F carries on, writes what fits, and lists the items it could not write.
 * Tell the SOC/EDR team: a memory dump and a packet capture can trigger alerts.
 
 ## Step 1 - download and verify (on your own workstation, not on the target)
@@ -42,14 +42,16 @@ and does not use the programs of the machine under examination.
     cd /media/usb/C0F-KIT
     sudo ./c0f
 
-(If you are not root, C0F restarts itself with `sudo`.) First it checks its own files: signature and SHA-256 of every kit file.
-`KIT INTEGRITY: VERIFIED` is what you want. If it says anything else, stop and get a fresh copy of the release.
+(If you are not root, C0F tries `sudo` first; if that is not possible it prints a warning and continues without root.) First it checks its own files:
+signature and SHA-256 of every kit file. `KIT INTEGRITY: VERIFIED` is what you want. If the check fails, C0F prints
+`WARNING: KIT VERIFICATION FAILED - collection continues anyway (status COMPROMISED)`, collects anyway, and the report says the kit was not trusted:
+then get a fresh copy of the release, verify it (step 1) and run again if you can.
 
 ## Step 4 - answer the questions (Enter = default)
 
 | Question | What to type | If you press Enter |
 |---|---|---|
-| Save output to | the folder for the result, ideally on external media | `<kit folder>/<HOSTNAME>` |
+| Save output to | the folder for the result, ideally on external media (it is created if it does not exist) | `<kit folder>/<HOSTNAME>`; if that cannot be written C0F tells you which other folder it uses |
 | Case ID | letters, digits, `.` `_` `-` (max 64), e.g. `2026Dec17` | date-time stamp, e.g. `20261217-101530` |
 | Incident name | free text (max 120), e.g. `Case on XYZ123. Ltd` | `C0F for Linux on 2026-12-17 10:15:30` |
 | Collector name | your name or alias (max 64), e.g. `Anynymous007` | `anonymous` |
@@ -69,11 +71,13 @@ no answer within 2 minutes = stop. `--no-timeout-prompt` turns the question off;
 At the end C0F asks for the trusted clock again and a closing note (Enter to skip), then writes one encrypted archive and prints:
 
     Evidence archive : <HOST>_<IP>_<date>_<time>-<5 digits>_UTC<offset>.7z
+    Output folder    : the folder that holds the archive and its files
+    HTML report      : inside the archive, after extracting: <name>/C0F Linux <HOST>-....html
     Report (readable): ...report.txt        Custody summary : ...custody.txt      SHA-256: ...sha256
     Archive password : the short hostname of this server
 
 The archive is AES-256 7-Zip with encrypted file names. **The default password is the short host name** (use `--password` or
-`--password-prompt` to set your own). `COLLECTION FINISHED - status: COMPLETE` means every item ran.
+`--password-prompt` to set your own). `COLLECTION FINISHED - status: COMPLETE` means every item ran; `PARTIAL (...)` or `COMPROMISED` (kit not trusted) is explained in `report.txt`. Take the whole output folder.
 
 ## Step 7 - take the result and check it
 
@@ -108,10 +112,12 @@ extracted folder; it also re-checks every file against its recorded hash and war
 
 | Message or code | Meaning | What to do |
 |---|---|---|
-| `KIT INTEGRITY` is not `VERIFIED` | a kit file is missing or changed (or antivirus removed it) | get a fresh copy of the release and verify it again |
+| `KIT INTEGRITY` is not `VERIFIED` (collection continues, status COMPROMISED) | a kit file is missing or changed (or antivirus removed it) | the evidence is still collected; get a fresh copy of the release, verify it, and run again if you can |
+| `WARNING: C0F is NOT running as root` | run without root and `sudo` was not possible | collection continues with less data; run with `sudo ./c0f` for the full collection |
 | exit 2 | wrong option, a case ID with illegal characters, you did not type `YES`, or Ctrl+C | read the message; run again |
-| exit 3 | kit problem (verification failed, no usable BusyBox) | fresh copy of the kit |
+| exit 3 | C0F cannot start at all: the kit folder cannot be found, or none of the kit's own BusyBox programs runs on this machine | fresh copy of the full kit; check the CPU type |
 | exit 1, `PARTIAL (...)` | some items failed, timed out or were skipped for space; the reason is in `report.txt` | normal on busy systems; use more space or `--timeout-factor 3` |
-| not enough space | the output disk is too small | `--out` to a bigger external disk |
+| `WARNING` about free space | the output disk may be too small | collection continues and lists what could not be written; use `--out` on a bigger external disk next time |
+| `Output folder is now ...` | the folder you chose could not be written | C0F picked a fallback folder; the end notice shows where the result is |
 
-Exit codes: `0` COMPLETE, `1` PARTIAL, `2` usage error / aborted / interrupted, `3` kit problem. All details: [GUIDE.md](GUIDE.md).
+Exit codes: `0` COMPLETE, `1` PARTIAL, `2` usage error / aborted / interrupted, `3` C0F cannot start (no kit folder or no usable BusyBox). All details: [GUIDE.md](GUIDE.md).

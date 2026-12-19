@@ -53,7 +53,7 @@ Turn off large or intrusive parts (all ON by default)
 Other
   --dry-run                 show what would be collected, collect nothing
   --self-test               verify the kit and test every kit tool on this host, then exit
-  --force-untrusted-kit "REASON"   continue although the kit signature/core files fail verification
+  --force-untrusted-kit "REASON"   accepted for compatibility (a failed kit check never stops the run; status COMPROMISED)
   --keep-work               keep the working folder after the archive is verified
   --timeout-factor N        multiply every item time limit by N (1-100; e.g. 3 for very large or slow servers)
   --no-timeout-prompt       never ask when an item reaches its time limit (stop it, keep partial output)
@@ -145,13 +145,23 @@ C0F_INVOKER="${SUDO_USER:-$(id -un 2>/dev/null)}"
 if [ "$(id -u 2>/dev/null)" != 0 ] && [ "$OPT_DRY" = 0 ]; then
   for s in /usr/bin/sudo /bin/sudo /usr/local/bin/sudo /usr/sbin/sudo; do
     if [ -x "$s" ]; then
-      echo "[C0F] Not running as root: re-starting with sudo ($s)."
-      exec "$s" "$BB" sh "$KIT/c0f.sh" --arch "$ARCH" $ORIG_ARGS
+      echo "[C0F] Not running as root: trying sudo ($s)."
+      if "$s" -v; then exec "$s" "$BB" sh "$KIT/c0f.sh" --arch "$ARCH" $ORIG_ARGS; fi
+      echo "[C0F] sudo did not work for this user."
     fi
   done
-  die "C0F must run as root (uid 0). No sudo found. Log in as root and run: $KIT/c0f" 2
+  :  # no sudo: continue as a normal user (warning below)
 fi
 C0F_EUSER=$(id -un 2>/dev/null); C0F_EUID=$(id -u 2>/dev/null)
+NONROOT_WARN=0
+if [ "$C0F_EUID" != 0 ]; then
+  NONROOT_WARN=1
+  echo "[C0F] WARNING: C0F is NOT running as root."
+  echo "       For full capabilities C0F needs root: some data (other users' files, process memory, RAM image, logs, kernel and"
+  echo "       network details) cannot be collected without it. Collection continues, but some data will be missing and the result"
+  echo "       may be incomplete: forensic analysis based on it can become non-deterministic. Items that could not be collected are"
+  echo "       listed as failed or denied."
+fi
 
 # ------------------------------------------------------------------------------------------------
 # 2. Banner
@@ -250,17 +260,13 @@ else echo "       release key      : NOT the official C0F release key - this is 
 echo "       SHA256SUMS sha256: ${KIT_SUMS_SHA:-none}"
 printf '%s' "$KIT_ROWS" | "$BB" awk -F, '$2!="OK"{printf "       %-40s %-9s %s\n",$1,$2,$5}'
 if [ -n "$KIT_BAD_CORE" ]; then
-  if [ -z "$OPT_FORCE" ] || [ ${#OPT_FORCE} -lt 10 ]; then
-    echo
-    [ -n "$OPT_FORCE" ] && echo "[C0F] --force-untrusted-kit ignored: the reason '$OPT_FORCE' is too short (${#OPT_FORCE} characters, at least 10 needed)"
-    echo "[C0F] KIT VERIFICATION FAILED - collection NOT started"
-    echo "       core problem: ${KIT_BAD_CORE# }"
-    echo "       Use a clean copy of the kit. To continue anyway (status COMPROMISED) run with"
-    echo "       --force-untrusted-kit \"<reason, at least 10 characters>\""
-    KIT_STOPPED=1
-  else
-    warn "kit core verification failed (${KIT_BAD_CORE# }) - continuing because of --force-untrusted-kit: $OPT_FORCE"
-  fi
+  # evidence first: a failed kit check is shown, logged and written into the report, but never stops the collection
+  [ -n "$OPT_FORCE" ] || OPT_FORCE="automatic: the kit check failed, collection continues by design (evidence first)"
+  echo
+  echo "[C0F] WARNING: KIT VERIFICATION FAILED - collection continues anyway (status COMPROMISED)"
+  echo "       core problem: ${KIT_BAD_CORE# }"
+  echo "       Verify the kit on another system (docs/VERIFY.md) before you rely on this result."
+  warn "kit core verification failed (${KIT_BAD_CORE# }) - collection continued: $OPT_FORCE"
 fi
 [ "$OTHER_MISSING" = 1 ] && say "Note: files for other architectures are missing (not used on this host)."
 
@@ -343,13 +349,17 @@ fi
 if [ "$OPT_YES" = 0 ] && [ "$OPT_DRY" = 0 ]; then
   ask "Save output to [$OUTDIR]: " "$OUTDIR"; OUTDIR=$REPLY
 fi
-mkdir -p "$OUTDIR" 2>/dev/null || die "cannot create output folder $OUTDIR (read-only media?). Use --out DIR" 2
+out_try() { mkdir -p "$1" 2>/dev/null && [ -d "$1" ] && ( : > "$1/.c0f-write-test-$$" ) 2>/dev/null && rm -f "$1/.c0f-write-test-$$"; }
+if ! out_try "$OUTDIR"; then
+  echo "[C0F] WARNING: cannot write to the output folder $OUTDIR (read-only media or no permission). Trying other places ..."
+  for alt in "$KIT/$HOST" "$PWD/c0f-out-$HOST" /var/tmp/c0f-out-$HOST /tmp/c0f-out-$HOST; do
+    if out_try "$alt"; then OUTDIR=$alt; echo "[C0F] Output folder is now $OUTDIR"; break; fi
+  done
+  out_try "$OUTDIR" || die "no writable output folder found. Use --out DIR" 2
+fi
 OUTDIR=$(cd "$OUTDIR" && pwd -P)
-probe="$OUTDIR/.c0f-write-test-$$"
-( : > "$probe" ) 2>/dev/null || die "output folder $OUTDIR is not writable. Use --out DIR" 2
-rm -f "${probe:?}"
 OUT_FSTYPE=$(stat -f -c %T "$OUTDIR" 2>/dev/null)
-case "$OUT_FSTYPE" in tmpfs|ramfs) die "output folder $OUTDIR is in RAM ($OUT_FSTYPE): it would consume the server's memory. Use --out DIR on a disk or USB" 2;; esac
+case "$OUT_FSTYPE" in tmpfs|ramfs) echo "[C0F] WARNING: output folder $OUTDIR is in RAM ($OUT_FSTYPE): the collection uses the server's memory. Use --out DIR on a disk or USB if you can."; C0F_WARNINGS=$((${C0F_WARNINGS:-0}+1));; esac
 out_is_external   # sets OUT_EXTERNAL=YES|NO and OUT_DEVICE
 WORKBASE=${OPT_WORK:-$OUTDIR/.work-$NAME}
 mkdir -p "$WORKBASE" || die "cannot create working folder $WORKBASE" 2
@@ -360,6 +370,7 @@ if [ -f "$LOCKF" ] && kill -0 "$("$BB" cat "$LOCKF" 2>/dev/null)" 2>/dev/null; t
 echo $$ > "$LOCKF"
 mkdir -p "$T"/meta "$T"/sub "$T"/srv "$T"/err "$T"/out "$T"/home "$T"/run || die "cannot create $T" 2
 C0F_LOG="$T/collector.log"; printf '%s' "$EARLY" > "$C0F_LOG"; EARLY=""
+[ "${NONROOT_WARN:-0}" = 1 ] && warn "not running as root: some data cannot be collected and the result may be incomplete (forensic analysis can become non-deterministic)"
 log "C0F $C0F_VERSION start; args: $ORIG_ARGS"
 log "kit=$KIT arch=$ARCH integrity=$KIT_INTEGRITY signature=$KIT_SIG outdir=$OUTDIR work=$WORKBASE fstype=$OUT_FSTYPE external=$OUT_EXTERNAL"
 
@@ -799,6 +810,8 @@ else
   echo " Evidence archive : NOT CREATED${ARC_NOTE:+ ($ARC_NOTE)}"
   echo " Evidence folder  : $WORKBASE/$NAME   (NOT encrypted: copy it to external media and archive it there)"
 fi
+echo " Output folder    : $OUTDIR"
+[ -n "${_rf:-}" ] && echo " HTML report      : inside the archive, after extracting: $NAME/$_rf"
 echo " Report (readable): $OUTDIR/$NAME.report.txt"
 echo " Custody summary  : $OUTDIR/$NAME.custody.txt"
 if [ "$PW_SRC" = "short hostname" ]; then echo " Archive password : the short hostname of this server: $PW"; else echo " Archive password : set by $PW_SRC"; fi
