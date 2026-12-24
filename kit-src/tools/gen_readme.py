@@ -21,7 +21,7 @@ DOM = {
    "Firmware/BIOS implants and hypervisor-level data are outside the reach of a live collector."),
  "D02": ("02_time", "Time, time zone and clock synchronisation",
    "Every later timestamp is interpreted with these values. Wrong time zone, RTC in local time, disabled NTP or deliberate clock changes break timelines.",
-   "The true offset of the server clock needs the examiner's trusted clock (asked at start and end)."),
+   "C0F collects evidence about time settings only (it does not ask you for a time)."),
  "D03": ("03_memory", "Memory",
    "RAM is the most volatile evidence (RFC 3227). It holds running malware, keys, unsaved commands and kernel rootkits.",
    "No RAM image on armv7 (no AVML build); kernel lockdown or Yama ptrace_scope=3 can refuse memory access."),
@@ -114,11 +114,11 @@ o.append("")
 o.append("  ============================================================================")
 o.append("  IMPORTANT - STORAGE: A COLLECTION NEEDS EXTRA DISK SPACE")
 o.append("  ============================================================================")
-for t in ["Running C0F writes the evidence to disk BEFORE it is packed: the result folder and the final archive exist at the same time, so plan for about TWICE the collected size, plus the size of the RAM image (as large as the installed RAM) unless you use --no-ram.",
+for t in ["Running C0F writes the evidence to disk BEFORE it is packed: the result folder and the final archive exist at the same time, so plan for about TWICE the collected size, plus the size of the RAM image (as large as the installed RAM) unless you answer N to the memory dump question.",
           "A small server needs a few GB. A busy server (many logs, databases, containers, large filesystems) can need tens or hundreds of GB. Example from a test run on a 128 GB RAM host without a RAM image: 13 GB of collected files, a 193 MB archive.",
-          "Put the output on a SEPARATE disk (USB disk, network share): --out /mnt/evidence. Do not fill the disk you are examining: it overwrites free space (deleted data) and can stop the system.",
+          "Put the output on a SEPARATE disk (USB disk, network share): choose it at the output folder question, e.g. /mnt/evidence. Do not fill the disk you are examining: it overwrites free space (deleted data) and can stop the system.",
           "The start screen shows an estimate and the free space. C0F stops cleanly when free space runs low (items are then listed as 'Not run (no space)'); everything collected so far is still archived.",
-          "To reduce the size: --no-ram, --no-swap, --no-pcap, --no-timeline, --no-e2image, --no-container-export, --no-db-data, --no-process-dumps."]:
+          "To reduce the size: answer N to the memory dump question and keep N at the container and database questions (the defaults); swap, packet capture, timeline and the other expert items are keys in c0f.conf."]:
     o.append(wrap(t, 4, "  - "))
 o.append("")
 o.append(h1("1. WHAT THIS IS"))
@@ -129,9 +129,9 @@ o.append(wrap("Use it for incident response triage and evidence preservation on 
 o.append(h1("2. BEFORE YOU START"))
 for t in ["Get written authorization from the system owner / incident lead. The archive contains password hashes, private keys, tokens, process environments and personal data.",
           "Tell the SOC/EDR team: memory dumps, packet capture and many reads of credential files can raise alerts or be blocked (fapolicyd, SELinux, EDR).",
-          "Prefer running the kit from external media (USB disk) or a network share so the evidence is not written to the examined disk. If the kit folder is read-only, give --out DIR.",
+          "Prefer running the kit from external media (USB disk) or a network share so the evidence is not written to the examined disk. If the kit folder is read-only, answer N at the output folder question and type another folder.",
           "Check free space: the start screen shows a rough estimate. A RAM image is as large as the installed RAM; about twice the collected size is needed while the archive is created.",
-          "Have a trusted clock ready (phone/GPS). C0F asks for the time at start and end to measure the server's clock offset.",
+          "Have your answers ready: incident ID, incident name, collector name and the output folder.",
           "Verify the kit on YOUR workstation first (section 4) and compare the public key and SHA256SUMS hash with your SOP."]:
     o.append(wrap(t, 4, "  - "))
 
@@ -191,44 +191,30 @@ o.append("""  Trust comes from OUTSIDE the kit. Anyone may build and sign their 
 o.append(h1("5. HOW TO RUN"))
 o.append("""  1. Mount/copy the kit on the server (keep the folder structure). The media must not be mounted noexec.
   2. Start it as root:   sudo ./c0f            (no /bin/sh on the host?  ./bin/x86_64/busybox sh ./c0f.sh)
-     If not started as root, C0F restarts itself with sudo; without root it stops.
-  3. Answer the prompts, in this order (Enter accepts the value in [brackets] or skips):
-       Save output to [<kit folder>/<HOSTNAME>]   Case ID   Incident name   Collector name
-       (Enter at Case ID / Incident / Collector = default: date-time stamp / "C0F for Linux on <date time>" / anonymous)
-       Current time from a TRUSTED clock (UTC)    Collector note
+     If not started as root, C0F restarts itself with sudo; without root it continues with less data.
+     C0F checks its own files FIRST. If that check fails it shows a warning (the kit may be compromised, changed or tampered with:
+     download it again from the official repository) and continues anyway with status COMPROMISED.
+  3. Answer the questions, in this order (Enter accepts the default):
+       1 Memory dump (Enter = take it; the screen shows the installed RAM and says about the same amount of EXTRA storage is needed)
+       2 Incident ID   3 Incident name   4 Collector name
+       5 Output folder (default <kit folder>/<hostname>; N = type another path, then confirm with Y)
+       6 Containers: also images, container filesystems and volume data? (only if Docker is found; default N, 2 minutes = N)
+       7 Database forensic data? (only if a database is found; default N, 2 minutes = N; with Y you type a login per database,
+         kept in memory only)
      Read the warning screen and type YES (anything else aborts, exit code 2).
-  4. Wait. Progress is shown per domain; every failure is a WARN line and the run continues.
-     Time limits: every item has one (10 s to 8 h). When an item reaches it in an interactive run, C0F asks:
-       press Enter = stop the item and keep its partial output, or type minutes (1-1440) to wait longer;
-       no answer within 2 minutes = stop. --timeout-factor N multiplies all limits; --no-timeout-prompt never asks.
-  5. At the end: trusted time again and a closing note (Enter skips), then note the archive path, SHA-256 and
-     password shown on screen (section 8).
+  4. Wait. Progress is shown per domain; every failure is a WARN line and the run continues. Every item has a fixed safety time limit
+     (nothing to answer). Ctrl+C stops the collection and keeps what was collected so far.
+  5. At the end note the archive path, SHA-256 and password shown on screen (section 8).
   Short step-by-step guide: docs/STEP-BY-STEP.md. Real screen output, error messages and duration estimates: docs/GUIDE.md.
   What every item collects, with the command/tool it uses: docs/REFERENCE.md.
 
-  Non-interactive:  sudo ./c0f --yes --out /mnt/usb/evidence     (add --case ID --incident "NAME" --collector "NAME" if you want them)
+  Without questions:  sudo ./c0f --unattended      (answers from c0f.conf in the kit folder; copy c0f.conf.template and edit it)
+                      sudo ./c0f --unattended /path/to/answers.conf
 
-  Options""")
-o.append(textwrap.indent("""--out DIR                 output folder (default: <kit folder>/<HOSTNAME>)
---work DIR                working folder (default: inside the output folder)
---case ID                 case ID: letters, digits . _ - only, max 64 (default: date-time stamp)
---incident NAME           incident name, free text, max 120 (default: C0F for Linux on <date time>)
---collector NAME          collector name, free text, max 64 (default: anonymous; --examiner is the same)
---yes                     no questions (anything not given gets its default)
---timeout-factor N        multiply every item time limit by N (1-100)
---no-timeout-prompt       never ask at a time limit (stop the item, keep partial output)
---since DAYS              window for 'recently changed' summaries (default 30)
---password TEXT / --password-prompt    archive password (default: short hostname)
---pcap-seconds N          packet capture length (default 60)
---kubeconfig FILE         kubeconfig for cluster-level Kubernetes collection
---no-ram --no-swap --no-pcap --no-timeline --no-e2image --no-container-export
---no-db-binlogs --no-db-wal --no-db-data --no-process-dumps --no-screenshot --no-clipboard
-                          turn off large or intrusive parts (all ON by default)
---dry-run                 list what would be collected on this host, collect nothing
---self-test               verify the kit and test every kit tool on this host, then exit
---force-untrusted-kit "REASON"   accepted for compatibility; a failed core verification never stops the run (status COMPROMISED)
---keep-work               keep the working folder after the archive is verified
---no-banner, --version, --help""", "      "))
+  Options (these are all of them)""")
+o.append(textwrap.indent("""--unattended [FILE]       no questions; answers from FILE (default c0f.conf in the kit folder), key=value per line
+--verify | --self-test    verify the kit and test every kit tool on this host, write kit_verify_report.log (host, IP, date, time), then exit
+--version, --help""", "      "))
 o.append("""
   Exit codes: 0 complete, 1 partial (some items failed), 2 aborted/interrupted, 3 kit verification failed.
   Ctrl+C stops the collection: what was collected is still listed, hashed and archived (status INTERRUPTED).
@@ -250,7 +236,7 @@ for code in sorted(DOM):
         o.append("")
         flags = []
         if r["sensitive"] == "yes": flags.append("SENSITIVE")
-        if r["option"] != "-": flags.append(f"disable with --no-{r['option'].lower().replace('pdump','process-dumps').replace('cexport','container-export').replace('dbbinlog','db-binlogs').replace('dbwal','db-wal').replace('dbdata','db-data')}")
+        if r["option"] != "-": flags.append("optional: set in the questions or c0f.conf (" + r["option"].lower() + ")")
         o.append(f"  {r['id']}  {r['type']}/{r['tool']}  timeout {r['timeout']}s  output: {r['output_file'] if r['output_file']!='-' else ('files/' if r['type']=='COPY' else '-')}" + (f"  [{', '.join(flags)}]" if flags else ""))
         o.append(wrap(r["purpose"], 6))
         o.append(wrap(("Command: " if r["type"] in ("CMD",) else "Paths: " if r["type"] == "COPY" else "Procedure: ") + r["command_or_path"], 10, "      "))
@@ -289,8 +275,8 @@ o.append("""  <output folder>/
     <same name>.report.txt    readable report (also inside the archive)
     <same name>.custody.txt   chain-of-custody summary (also inside the archive)
 
-  Archive password: the short hostname of the server (after sanitizing), shown on screen at the end and in the
-  report - unless --password/--password-prompt was used. Open with 7-Zip (Windows), 7zz/7z (Linux/macOS);
+  Archive password: the real short hostname of the server, exactly as the server reports it, shown on screen at the end and in the
+  report. Open with 7-Zip (Windows), 7zz/7z (Linux/macOS);
   Windows Explorer cannot open AES-encrypted 7z archives.
 
   Inside the archive: one folder per domain (01_system ... 23_kernel_rootkit, 99_custody). Every folder exists
@@ -303,7 +289,7 @@ o.append("""  <output folder>/
                           time, owner, mode, inode, time collected, status, reason, tool integrity; plus one row per
                           artefact that was looked for but not collected
     report.txt            summary; COLLECTED / NOT COLLECTED (reason) / FAILED (reason) lists
-    chain-of-custody.txt  case, examiner, host identity, times, trusted clock, kit hashes, manifest hash, handover form
+    chain-of-custody.txt  incident, collector, host identity, times, kit hashes, manifest hash, handover form
     failures.csv, not-collected.csv, items.tsv, tools-used.csv (kit tools + server programs used with SHA-256),
     kit-integrity.csv, kit-selftest.csv, collector.log (every step with UTC time, exit code, duration)
 
@@ -332,7 +318,7 @@ for a, b in [("'no kit BusyBox can run'", "Media mounted noexec (USB, /tmp, /dev
              ("RAM image refused", "Kernel lockdown, /dev/crash missing or Yama ptrace_scope=3. See 03_memory/memory-access-policy.txt. Per-process dumps may still work."),
              ("KERNEL_TOO_OLD", "Go-based clients (docker, kubectl, crictl, ctr, runc) need Linux 3.2+. The rest of the kit works on older kernels; the server's clients are used."),
              ("Docker data empty", "Kit docker client too new for an old daemon: C0F retries with a lower API version, then uses the server's docker, and always copies /var/lib/docker/containers raw."),
-             ("NO_SPACE", "The run stops cleanly when free space is below 10% / 2 GB (examined disk) or 512 MB (external media). Collected data is archived. Use --out on a larger disk or --no-ram/--no-timeline/--no-container-export."),
+             ("NO_SPACE", "The run stops cleanly when free space is below 10% / 2 GB (examined disk) or 512 MB (external media). Collected data is archived. Choose a larger disk as the output folder and answer N to the memory dump question."),
              ("Archive will not open on Windows", "Use 7-Zip. The password is the short hostname shown at the end of the run."),
              ("armv7 (32-bit ARM)", "No AVML (RAM image) and no crictl releases exist for 32-bit ARM; ctr and per-process dumps are used instead. ARMv6 (Raspberry Pi 1/Zero) is not supported."),
              ("Session dropped", "C0F keeps running. Check <work folder>/tmp/collector.log; the archive appears in the output folder when finished.")]:
@@ -363,6 +349,7 @@ o.append("")
 o.append(wrap("Changes made for C0F: chkrootkit's chkwtmp, chklastlog and chkutmp are compiled against a header with the real glibc login-record layout (musl's own layout differs, which made the stock build misread wtmp); chkwtmp's long/time_t cast is fixed for 32-bit ARM. util-linux last/utmpdump, coreutils who and procps w are NOT shipped because musl's utmp functions are stubs (they returned empty or wrong data in tests); login records are read with c0f-logins instead, and the server's own last/who/w are run as a cross-check.", 2, "  "))
 
 o.append(h1("13. VERSION HISTORY"))
+o.append("  1.0.4  Plain start with seven questions (memory dump, incident ID, incident name, collector name, output folder, containers, database); no options. --unattended [FILE] reads the same answers from c0f.conf, --verify (--self-test) checks the kit only and writes kit_verify_report.log. The kit check runs first and never stops the run. The archive password is the real short hostname. Time is evidence only (item D02-012 collects time-sync evidence, including third-party NTP). Podman, k3s and containerised databases: images, container filesystems, volumes and database data folders are collected; live database queries run the client inside the container when the host has none. Empty items stay listed and the HTML report shows them as no data found.")
 o.append("  1.0.3  C0F no longer stops on an error: a failed kit check, a missing root right or a low disk now produce a clear warning and the collection continues (a failed kit check marks the status COMPROMISED). The output folder is created wherever C0F runs, with a fallback folder if it cannot be written, and the end notice shows the output folder and the HTML report location.")
 o.append(f"  1.0.2  manifest records file names with a backslash correctly; collector.log in the archive equals its manifest hash; the report viewer checks every file against the manifest and warns on any difference; a storage warning is added; the launcher works when started through a symbolic link.")
 o.append(f"  1.0.0  first release: 23 domains, {len(rows)} catalog items, 3 architectures, signed kit. Build details: BUILDINFO.txt")

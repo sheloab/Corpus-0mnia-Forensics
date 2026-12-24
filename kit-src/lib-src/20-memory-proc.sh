@@ -7,7 +7,7 @@ space_left_ok() {  # same rule as c0f.sh: on the examined system keep >=10% and 
   if [ "$OUT_EXTERNAL" = YES ]; then _m=524288; else _m=$((_tt/10)); [ "$_m" -lt 2097152 ] && _m=2097152; fi
   [ "$_f" -ge "$(( _m + ${1:-0} ))" ]
 }
-is_c0f_pid() { tr '\0' '\n' 2>/dev/null < "/proc/$1/environ" 2>/dev/null | grep -q "^C0F_TMP=$C0F_TMP\$"; }
+is_c0f_pid() { [ "$1" = "${C0F_MAINPID:-x}" ] && return 0; tr '\0' '\n' 2>/dev/null < "/proc/$1/environ" 2>/dev/null | grep -q "^C0F_TMP=$C0F_TMP\$"; }
 ram_dump() {
   [ "$ARCH" = armv7 ] && { echo "AVML is not released for 32-bit ARM: RAM dump not possible with the kit"; return 15; }
   case " $C0F_BLOCKED_LIST " in *" avml "*) echo "kit avml failed verification/self-test: not used"; return 14;; esac
@@ -97,7 +97,7 @@ proc_details() {
   printf 'pid\tppid\tuid\tuser\tcomm\texe\texe_deleted\texe_sha256\tcwd\troot\tstart_utc\tthreads\tns_mnt\tns_net\tns_pid\tcgroup\tld_preload\tcmdline\n' > "$ITEM_OUT/summary.tsv"
   for p in /proc/[0-9]*; do pid=${p##*/}; d="$ITEM_OUT/$pid"; [ -d "$p" ] || continue; mk "$d"
     tr '\0' ' ' 2>/dev/null < "$p/cmdline" > "$d/cmdline.txt" 2>/dev/null
-    tr '\0' '\n' 2>/dev/null < "$p/environ" > "$d/environ.txt" 2>/dev/null
+    tr '\0' '\n' 2>/dev/null < "$p/environ" | sed -E 's/^(C0F_(MYSQL|PG)_PW)=.*/\1=<not recorded: the collector login>/' > "$d/environ.txt" 2>/dev/null
     for f in status stat maps limits loginuid sessionid cgroup mountinfo wchan oom_score_adj personality timerslack_ns; do cat "$p/$f" > "$d/$f.txt" 2>/dev/null; done
     { for l in exe cwd root; do echo "$l -> $(readlink "$p/$l" 2>/dev/null)"; done; ls -l "$p/ns/" 2>/dev/null; } > "$d/links.txt"
     ls -l "$p/fd/" > "$d/fd.txt" 2>/dev/null; ls -l "$p/map_files/" > "$d/map_files.txt" 2>/dev/null

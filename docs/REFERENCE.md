@@ -1,8 +1,8 @@
-# C0F 1.0.2 - collection reference
+# C0F 1.0.4 - collection reference
 
 Generated from `catalog.tsv` and the collection functions of this kit, so it always matches the kit. Every item runs as its own process with a time limit; a failing item is reported and the run continues.
 
-**How** shows the command (CMD), the files/folders copied with `c0f-copy` (COPY), or the collection function (FUNC, in `lib/c0f-lib.sh`). **Kit tools** are the trusted static programs from `bin/<arch>/` that the item uses (shell built-ins and BusyBox/coreutils basics such as `cat`, `find`, `sort` are not listed). **Server programs** are used only when they exist on the examined system (e.g. `rpm`, `systemctl`); each use is recorded as `UNTRUSTED_TOOL` in `tools-used.csv`. **Limit** is the default time limit (`--timeout-factor N` multiplies it; in an interactive run you are asked whether to wait longer).
+**How** shows the command (CMD), the files/folders copied with `c0f-copy` (COPY), or the collection function (FUNC, in `lib/c0f-lib.sh`). **Kit tools** are the trusted static programs from `bin/<arch>/` that the item uses (shell built-ins and BusyBox/coreutils basics such as `cat`, `find`, `sort` are not listed). **Server programs** are used only when they exist on the examined system (e.g. `rpm`, `systemctl`); each use is recorded as `UNTRUSTED_TOOL` in `tools-used.csv`. **Limit** is the default time limit (`timeout_factor` in c0f.conf multiplies it; an item that reaches its limit is stopped and its partial output is kept).
 
 Status of every item after a run: `99_custody/items.tsv`, `report.txt`, `failures.csv`, `not-collected.csv`.
 
@@ -11,7 +11,7 @@ Status of every item after a run: `99_custody/items.tsv`, `report.txt`, `failure
 | Domain | Output folder | Items |
 |---|---|---|
 | [D01 System identity and state](#d01-system-identity-and-state) | `01_system/` | 15 |
-| [D02 Time and time zone](#d02-time-and-time-zone) | `02_time/` | 11 |
+| [D02 Time and time zone](#d02-time-and-time-zone) | `02_time/` | 12 |
 | [D03 Memory](#d03-memory) | `03_memory/` | 7 |
 | [D04 Processes](#d04-processes) | `04_processes/` | 15 |
 | [D05 Network](#d05-network) | `05_network/` | 21 |
@@ -23,18 +23,18 @@ Status of every item after a run: `99_custody/items.tsv`, `report.txt`, `failure
 | [D11 Filesystem and storage](#d11-filesystem-and-storage) | `11_filesystem_storage/` | 17 |
 | [D12 Logs](#d12-logs) | `12_logs/` | 10 |
 | [D13 Web servers](#d13-web-servers) | `13_web_servers/` | 6 |
-| [D14 Databases](#d14-databases) | `14_databases/` | 6 |
+| [D14 Databases](#d14-databases) | `14_databases/` | 8 |
 | [D15 Mail](#d15-mail) | `15_mail/` | 4 |
 | [D16 User applications](#d16-user-applications) | `16_applications/` | 5 |
 | [D17 Desktop / GUI](#d17-desktop--gui) | `17_desktop_gui/` | 7 |
-| [D18 Containers](#d18-containers) | `18_containers/` | 9 |
+| [D18 Containers](#d18-containers) | `18_containers/` | 11 |
 | [D19 Kubernetes](#d19-kubernetes) | `19_kubernetes/` | 5 |
 | [D20 Virtualization](#d20-virtualization) | `20_virtualization/` | 2 |
 | [D21 Cloud agents](#d21-cloud-agents) | `21_cloud_agents/` | 2 |
 | [D22 Security tools](#d22-security-tools) | `22_security_tools/` | 2 |
 | [D23 Kernel and rootkit checks](#d23-kernel-and-rootkit-checks) | `23_kernel_rootkit/` | 10 |
 
-Total: 227 items.
+Total: 232 items.
 
 ## D01 System identity and state
 
@@ -75,6 +75,7 @@ Output folder `02_time/`
 | D02-009 | NTP client configuration and drift files. | COPY /etc/chrony.conf /etc/chrony /etc/ntp.conf /etc/ntpsec /etc/systemd/timesyncd.conf /etc/systemd/timesyncd.conf.d /var/lib/chrony/drift /var/lib/ntp/n… | - | - | `-` | 30s |
 | D02-010 | Search logs and shell histories for clock/zone changes (date -s, timedatectl set-time, hwclock --set, 'Time has been changed'). | FUNC `time_change_evidence` | `hwclock` | been, journalctl | `time-change-evidence.txt` | 15 min |
 | D02-011 | Version of the time zone database. | CMD `srv dpkg-query -W -f '${Package} ${Version}\n' tzdata 2>/dev/null \|\| srv rpm -q tzdata 2>/dev/null \|\| srv apk info -v tzdata 2>/dev/null; head -n 1 /usr/share/zoneinfo/t…` | - | apk, dpkg-query, rpm | `tzdata-version.txt` | 30s |
+| D02-012 | Time synchronisation by ANY product, not only chrony/ntpd/timesyncd: units, processes, packages, cron jobs, hypervisor time sync (VMware tools, Hyper-V, KVM guest), clock source and PTP devices; copies the configuration… | FUNC `time_thirdparty` | `c0f-copy`, `hwclock`, `ps` | adjtimex, apk, dpkg-query, rpm, systemctl, timedatectl, vmware-toolbox-cmd | `time-sync-products` | 10 min |
 
 ## D03 Memory
 
@@ -82,11 +83,11 @@ Output folder `03_memory/`
 
 | ID | What is collected | How | Kit tools | Server programs (if present) | Output | Limit |
 |---|---|---|---|---|---|---|
-| D03-001 | Full physical memory image with AVML (Microsoft, static) in LiME format. *(off with `--no-ram`; sensitive; changes: Reads all RAM; uses CPU and disk; may trigger EDR alerts.)* | FUNC `ram_dump` | `avml` | - | `ram` | 2 h |
+| D03-001 | Full physical memory image with AVML (Microsoft, static) in LiME format. *(optional: memory dump question (default Y); sensitive; changes: Reads all RAM; uses CPU and disk; may trigger EDR alerts.)* | FUNC `ram_dump` | `avml` | - | `ram` | 2 h |
 | D03-002 | Kernel settings that allow or forbid memory acquisition. | CMD `echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null \|\| echo absent)"; echo "lockdown=$(cat /sys/kernel/security/lockdown 2>/dev/null \|\| echo absent)"…` | - | - | `memory-access-policy.txt` | 10s |
-| D03-010 | Dump memory of suspicious processes (deleted executable, running from /tmp,/dev/shm,/var/tmp, memfd:, fake kernel threads, executable not found on disk). *(off with `--no-process-dumps`; sensitive; changes: Reads target process memory (no attach, no stop).)* | FUNC `proc_memdumps` | `c0f-memdump` | - | `process-dumps` | 1 h |
-| D03-011 | Recover unsaved shell history from the memory of running interactive shells (bash/zsh/sh/ash). *(off with `--no-process-dumps`; sensitive)* | FUNC `shell_memory_history` | `c0f-memdump` | - | `shell-memory` | 10 min |
-| D03-020 | Copy active swap devices/files (raw). *(off with `--no-swap`; sensitive)* | FUNC `swap_copy` | `blockdev`, `c0f-copy` | - | `swap` | 2 h |
+| D03-010 | Dump memory of suspicious processes (deleted executable, running from /tmp,/dev/shm,/var/tmp, memfd:, fake kernel threads, executable not found on disk). *(optional: process_dumps=N in c0f.conf; sensitive; changes: Reads target process memory (no attach, no stop).)* | FUNC `proc_memdumps` | `c0f-memdump` | - | `process-dumps` | 1 h |
+| D03-011 | Recover unsaved shell history from the memory of running interactive shells (bash/zsh/sh/ash). *(optional: process_dumps=N in c0f.conf; sensitive)* | FUNC `shell_memory_history` | `c0f-memdump` | - | `shell-memory` | 10 min |
+| D03-020 | Copy active swap devices/files (raw). *(optional: swap=N in c0f.conf; sensitive)* | FUNC `swap_copy` | `blockdev`, `c0f-copy` | - | `swap` | 2 h |
 | D03-021 | Crash dumps and core files kept by the system. *(sensitive)* | COPY /var/crash /var/lib/systemd/coredump /var/spool/abrt /var/lib/apport/coredump /var/tmp/abrt | - | - | `-` | 30 min |
 | D03-022 | systemd-coredump index (which program crashed, when, signal). | CMD `srv coredumpctl list --no-pager 2>&1` | - | coredumpctl | `coredumpctl.txt` | 30s |
 
@@ -118,7 +119,7 @@ Output folder `05_network/`
 
 | ID | What is collected | How | Kit tools | Server programs (if present) | Output | Limit |
 |---|---|---|---|---|---|---|
-| D05-001 | Start a short packet capture on all interfaces in the background (default 60 s, max 200000 packets / 1 GB). *(off with `--no-pcap`; sensitive; changes: Puts interfaces in promiscuous mode for the capture window.)* | FUNC `pcap_start` | `tcpdump` | - | `pcap` | 30s |
+| D05-001 | Start a short packet capture on all interfaces in the background (default 60 s, max 200000 packets / 1 GB). *(optional: pcap=N in c0f.conf; sensitive; changes: Puts interfaces in promiscuous mode for the capture window.)* | FUNC `pcap_start` | `tcpdump` | - | `pcap` | 30s |
 | D05-002 | Every TCP/UDP socket with owning process, timers and TCP info. | CMD `ss -tunapeoi 2>&1` | `ss` | - | `ss-all-sockets.txt` | 1 min |
 | D05-003 | Unix sockets, packet sockets and raw sockets. | CMD `ss -xapne 2>&1; echo; ss -0apn 2>&1; echo; ss -wapn 2>&1` | `ss` | - | `ss-unix-packet-raw.txt` | 1 min |
 | D05-004 | Second socket listing with BusyBox netstat (cross-check with ss). | CMD `netstat -anpe 2>&1` | - | - | `netstat.txt` | 1 min |
@@ -138,7 +139,7 @@ Output folder `05_network/`
 | D05-018 | NFS/SMB exports and mounts (exportfs, showmount, nfsstat, /proc/fs/nfsd). | FUNC `nfs_state` | - | exportfs, nfsstat, showmount, smbstatus | `nfs` | 1 min |
 | D05-019 | VPN configurations (OpenVPN, IPsec, WireGuard, PPP, tinc, ZeroTier, Tailscale). *(sensitive)* | COPY /etc/openvpn /etc/ipsec.conf /etc/ipsec.d /etc/strongswan /etc/swanctl /etc/wireguard /etc/xl2tpd /etc/ppp /etc/tinc /etc/zerotier /var/lib/zerotier-… | - | - | `-` | 1 min |
 | D05-020 | IP forwarding and all network kernel parameters. | CMD `cat /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/conf/all/forwarding 2>&1; sysctl -a 2>/dev/null \| grep -E '^net\.'` | `sysctl` | - | `net-sysctl.txt` | 30s |
-| D05-099 | Stop the background capture started by D05-001 and record its statistics. *(off with `--no-pcap`)* | FUNC `pcap_stop` | - | - | `pcap-stop.txt` | 5 min |
+| D05-099 | Stop the background capture started by D05-001 and record its statistics. *(optional: pcap=N in c0f.conf)* | FUNC `pcap_stop` | - | - | `pcap-stop.txt` | 5 min |
 
 ## D06 Firewall and hardening
 
@@ -269,8 +270,8 @@ Output folder `11_filesystem_storage/`
 | D11-013 | Files changed (mtime or ctime) within --since days in /etc, /usr, /bin, /sbin, /lib*, /opt, /root, /home, /var/www, /srv, /tmp, /var/tmp, /dev/shm, /boot. | FUNC `recent_changes` | - | - | `recent-changes` | 30 min |
 | D11-014 | SHA-256 of every executable/shared library in /bin, /sbin, /usr/bin, /usr/sbin, /usr/local/*bin, /lib*/security and /usr/lib*/security. | FUNC `exec_hashes` | - | - | `executable-hashes.tsv` | 1 h |
 | D11-015 | locate databases (snapshot of all file names at the last indexing). | COPY /var/lib/mlocate/mlocate.db /var/lib/plocate/plocate.db /var/cache/locate/locatedb /var/lib/slocate/slocate.db | - | - | `-` | 5 min |
-| D11-020 | Full filesystem timeline: one row per file on every local filesystem (statx: atime, mtime, ctime, birth time, size, mode, owner, inode), plus a bodyfile for mactime/plaso. *(off with `--no-timeline`)* | FUNC `fs_timeline` | `c0f-copy` | - | `timeline` | 4 h |
-| D11-021 | Filesystem metadata images: e2image for ext2/3/4 (all inodes, directories, journal, no file content), xfs_metadump/btrfs-image when the server has them; debugfs stats/lsdel/logdump summaries. *(off with `--no-e2image`)* | FUNC `fs_metadata_images` | `debugfs`, `dumpe2fs`, `e2image` | xfs_metadump | `fs-metadata` | 4 h |
+| D11-020 | Full filesystem timeline: one row per file on every local filesystem (statx: atime, mtime, ctime, birth time, size, mode, owner, inode), plus a bodyfile for mactime/plaso. *(optional: timeline=N in c0f.conf)* | FUNC `fs_timeline` | `c0f-copy` | - | `timeline` | 4 h |
+| D11-021 | Filesystem metadata images: e2image for ext2/3/4 (all inodes, directories, journal, no file content), xfs_metadump/btrfs-image when the server has them; debugfs stats/lsdel/logdump summaries. *(optional: e2image=N in c0f.conf)* | FUNC `fs_metadata_images` | `debugfs`, `dumpe2fs`, `e2image` | xfs_metadump | `fs-metadata` | 4 h |
 
 ## D12 Logs
 
@@ -309,11 +310,13 @@ Output folder `14_databases/`
 | ID | What is collected | How | Kit tools | Server programs (if present) | Output | Limit |
 |---|---|---|---|---|---|---|
 | D14-001 | Database configuration files (MySQL/MariaDB, PostgreSQL incl. pg_hba.conf, Redis, MongoDB, Elasticsearch/OpenSearch, Cassandra, ClickHouse, InfluxDB, CouchDB, memcached, RabbitMQ, Kafka, Neo4j). *(sensitive)* | COPY /etc/mysql /etc/my.cnf /etc/my.cnf.d /etc/mariadb /etc/postgresql /var/lib/pgsql/data/*.conf /var/lib/pgsql/*/data/*.conf /var/lib/postgresql/*/main/… | - | - | `-` | 10 min |
-| D14-002 | Locate and copy database logs from their configs: MySQL error/general/slow/audit logs and binary logs, PostgreSQL log_directory and pgAudit, Redis log, MongoDB log/audit, Elasticsearch logs; record whether general/audit… *(sensitive)* | FUNC `db_logs` | `c0f-copy` | - | `db-logs` | 2 h |
-| D14-003 | Copy MySQL/MariaDB binary and relay logs (data change history). *(off with `--no-db-binlogs`; sensitive)* | FUNC `db_change_logs` | `c0f-copy` | - | `db-change-logs` | 4 h |
-| D14-004 | Copy PostgreSQL WAL segments (pg_wal/pg_xlog). *(off with `--no-db-wal`; sensitive)* | FUNC `db_wal` | `c0f-copy` | - | `db-wal` | 4 h |
-| D14-005 | Copy Redis AOF/RDB files, SQLite databases found in web roots and /opt, and list (name, size, hash) the data folders of other engines. *(off with `--no-db-data`; sensitive)* | FUNC `db_data_files` | `c0f-copy` | - | `db-data` | 4 h |
+| D14-002 | Locate and copy database logs from their configs: MySQL error/general/slow/audit logs and binary logs, PostgreSQL log_directory and pgAudit, Redis log, MongoDB log/audit, Oracle alert, listener and audit logs (any folde… *(sensitive)* | FUNC `db_logs` | `c0f-copy` | - | `db-logs` | 2 h |
+| D14-003 | Copy MySQL/MariaDB binary and relay logs (data change history). *(optional: db_binlogs=N in c0f.conf; sensitive)* | FUNC `db_change_logs` | `c0f-copy` | - | `db-change-logs` | 4 h |
+| D14-004 | Copy PostgreSQL WAL segments (pg_wal/pg_xlog). *(optional: db_wal=N in c0f.conf; sensitive)* | FUNC `db_wal` | `c0f-copy` | - | `db-wal` | 4 h |
+| D14-005 | Copy Redis AOF/RDB files, SQLite databases found in web roots and /opt, and list (name, size, hash) the data folders of other engines. *(optional: db_data=N in c0f.conf; sensitive)* | FUNC `db_data_files` | `c0f-copy` | - | `db-data` | 4 h |
 | D14-006 | Database client history and credential files of every user (.mysql_history, .psql_history, .rediscli_history, .dbshell, .mongosh, .my.cnf, .pgpass). *(sensitive)* | FUNC `db_client_files` | `c0f-copy` | - | `db-client-files` | 2 min |
+| D14-007 | Database forensic files: MySQL/MariaDB redo/undo logs, temporary tablespace, system tablespace and data folder; PostgreSQL data folder; SQL Server data, transaction log (.ldf), tempdb and audit files; Oracle redo and ar… *(optional: database question (default N); sensitive)* | FUNC `db_forensic_files` | `c0f-copy`, `ctr`, `docker`, `ps` | docker, podman | `db-forensic` | 4 h |
+| D14-008 | Read-only live queries with the login typed at the start: sessions (processlist, pg_stat_activity), accounts and privileges without password hashes, settings, triggers and scheduled events. No table contents. Only when … *(optional: database question (default N); sensitive)* | FUNC `db_live_queries` | - | - | `db-live` | 10 min |
 
 ## D15 Mail
 
@@ -345,9 +348,9 @@ Output folder `17_desktop_gui/`
 | ID | What is collected | How | Kit tools | Server programs (if present) | Output | Limit |
 |---|---|---|---|---|---|---|
 | D17-001 | Detect graphical sessions: X11 sockets, Wayland sockets, display managers, xrdp/VNC/NoMachine, graphical.target, and the XAUTHORITY of each display. | FUNC `gui_detect` | `ps` | systemctl | `gui-sessions.txt` | 1 min |
-| D17-002 | Clipboard of every X11 display (CLIPBOARD, PRIMARY, SECONDARY; every format; owner PID via X-Resource) with c0f-x11; Wayland via the server's wl-paste when present. *(off with `--no-clipboard`; sensitive; changes: Creates one temporary InputOnly window; asks the owning application for its dat…)* | FUNC `x11_clipboard` | `c0f-copy`, `c0f-x11` | wl-paste | `clipboard` | 5 min |
+| D17-002 | Clipboard of every X11 display (CLIPBOARD, PRIMARY, SECONDARY; every format; owner PID via X-Resource) with c0f-x11; Wayland via the server's wl-paste when present. *(optional: clipboard=N in c0f.conf; sensitive; changes: Creates one temporary InputOnly window; asks the owning application for its dat…)* | FUNC `x11_clipboard` | `c0f-copy`, `c0f-x11` | wl-paste | `clipboard` | 5 min |
 | D17-003 | Window tree of every X11 display: titles, classes, command, geometry, mapped state, owner PID (X-Resource and _NET_WM_PID). | FUNC `x11_windows` | `c0f-x11` | - | `windows` | 5 min |
-| D17-004 | Screenshot (PNG) of every X11 display. *(off with `--no-screenshot`; sensitive)* | FUNC `x11_screenshots` | `c0f-x11` | - | `screenshots` | 5 min |
+| D17-004 | Screenshot (PNG) of every X11 display. *(optional: screenshot=N in c0f.conf; sensitive)* | FUNC `x11_screenshots` | `c0f-x11` | - | `screenshots` | 5 min |
 | D17-005 | Copy browser profiles' evidence files per user: Firefox (places, cookies, formhistory, logins, extensions), Chrome/Chromium/Brave/Edge/Opera/Vivaldi (History, Cookies, Login Data, Web Data, Preferences, Extensions list). *(sensitive)* | FUNC `browser_artifacts` | `c0f-copy` | - | `browsers` | 30 min |
 | D17-006 | Per user: recently-used.xbel, Trash (files + info), thumbnail cache, autostart, GNOME/KDE MRU, keyrings/KWallet files, Thunderbird profile metadata, messengers (Slack/Telegram/Signal/Discord/Teams) config folders withou… *(sensitive)* | FUNC `desktop_user_artifacts` | `c0f-copy` | - | `desktop-users` | 30 min |
 | D17-007 | Display manager, remote desktop, Bluetooth, Wi-Fi, removable media and printing artefacts. *(sensitive)* | COPY /var/log/Xorg.*.log /var/log/xrdp*.log /var/log/xrdp-sesman.log /var/log/lightdm /var/log/gdm /var/log/gdm3 /var/log/sddm.log /etc/xrdp /etc/gdm /etc… | - | - | `-` | 10 min |
@@ -358,15 +361,17 @@ Output folder `18_containers/`
 
 | ID | What is collected | How | Kit tools | Server programs (if present) | Output | Limit |
 |---|---|---|---|---|---|---|
-| D18-001 | Detect container runtimes and sockets: Docker, Podman (root and rootless per user), containerd, CRI-O, LXC/LXD/Incus, systemd-nspawn; client/daemon versions. | FUNC `container_runtime_detect` | `crictl`, `ctr`, `docker`, `runc` | - | `runtimes.txt` | 2 min |
+| D18-001 | Detect container runtimes and sockets: Docker, Podman (root and rootless per user), containerd, CRI-O, LXC/LXD/Incus, systemd-nspawn; client/daemon versions. | FUNC `container_runtime_detect` | `crictl`, `ctr`, `docker`, `runc` | podman | `runtimes.txt` | 2 min |
 | D18-002 | Docker: version/info, containers incl. stopped (ps -a), inspect of every container/image/network/volume, logs with timestamps, diff, top, history --no-trunc of every image, events of the last --since days, compose label… *(sensitive)* | FUNC `docker_collect` | `c0f-copy`, `docker`, `jq`, `ps` | docker | `docker` | 1 h |
 | D18-003 | For every running container (any runtime): network inside its namespace (ip addr/route/neigh, ss, iptables/nft) via nsenter -n, and key files read through /proc/<pid>/root (passwd, shadow, crontabs, shell histories, aut… *(sensitive)* | FUNC `container_namespaces` | `c0f-copy`, `docker`, `ip`, `nft`, `nsenter`, `ps`, `ss`, `xtables-legacy-multi`, `xtables-nft-multi` | - | `container-inside` | 1 h |
 | D18-004 | Raw Docker/containerd/CRI-O/Podman configuration and per-container state files (config.v2.json, hostconfig.json, *-json.log). *(sensitive)* | COPY /var/lib/docker/containers /etc/docker /etc/containerd /etc/crio /etc/containers /var/lib/containers/storage/overlay-containers /etc/systemd/system/d… | - | - | `-` | 2 h |
 | D18-005 | Search the filesystem for Dockerfile*, Containerfile*, *.dockerfile, docker-compose*/compose*.y?ml, .dockerignore, podman-compose, Helm charts, kustomization and Kubernetes manifests; copy them with the .env next to com… *(sensitive)* | FUNC `compose_dockerfiles_search` | `c0f-copy` | - | `build-files` | 1 h |
 | D18-006 | Podman (root through the server's podman; rootless per user from storage files): ps -a, inspect, logs, images, volumes. *(sensitive)* | FUNC `podman_collect` | `c0f-copy`, `ps` | podman | `podman` | 1 h |
-| D18-007 | containerd (ctr per namespace: containers, tasks, images, snapshots) and CRI (crictl ps -a, pods, inspect, logs, images); falls back to ctr where crictl is unavailable (armv7). *(sensitive)* | FUNC `containerd_cri_collect` | `crictl`, `ctr`, `ps` | - | `containerd-cri` | 30 min |
+| D18-007 | containerd (ctr per namespace: containers, tasks, images, snapshots) and CRI (crictl ps -a, pods, inspect, logs, images); falls back to ctr where crictl is unavailable (armv7). *(sensitive)* | FUNC `containerd_cri_collect` | `crictl`, `ctr`, `ps` | podman | `containerd-cri` | 30 min |
 | D18-008 | LXC/LXD/Incus (list, info --show-log, config) and systemd-nspawn machines. | FUNC `lxc_nspawn_collect` | `c0f-copy` | incus, lxc, lxc-ls, machinectl | `lxc-nspawn` | 20 min |
-| D18-020 | docker export of every container (including stopped ones) as tar (read-only operation). *(off with `--no-container-export`; sensitive)* | FUNC `container_exports` | `docker`, `ps` | docker | `exports` | 8 h |
+| D18-020 | docker or podman export of every container (including stopped ones) as tar (read-only operation). Only when you answer Y to the container question. *(optional: containers question (default N); sensitive)* | FUNC `container_exports` | `ctr`, `docker`, `ps` | docker, podman | `exports` | 8 h |
+| D18-021 | docker or podman save of every image (layers and metadata as tar). Only when you answer Y to the container question. *(optional: containers question (default N); sensitive)* | FUNC `container_images_save` | `ctr`, `docker` | docker, podman | `images` | 8 h |
+| D18-022 | Data of every named volume and every bind-mounted host folder of every container (system folders excluded). Only when you answer Y to the container question. *(optional: containers question (default N); sensitive)* | FUNC `container_volumes_copy` | `c0f-copy`, `ctr`, `docker`, `ps` | docker, podman | `volumes-and-binds` | 8 h |
 
 ## D19 Kubernetes
 
@@ -434,7 +439,7 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | GNU coreutils | 9.12 | ls, stat, sha256sum, md5sum, date, timeout, cp, dd, sort, ... | GPL-3.0+ |
 | GNU findutils | 4.11.0 | find, xargs | GPL-3.0+ |
 | GNU tar | 1.35 | tar | GPL-3.0+ |
-| util-linux | 2.42.4 | lsblk, findmnt, blkid, fdisk, sfdisk, lsns, nsenter, lslocks, lsipc, dmesg, lslogins, lastlog2, hwclock, script, flock, setsid, ionice, blockdev, wipefs | GPL-2.0+ and others |
+| util-linux | 2.42.4 | lsblk, findmnt, blkid, fdisk, sfdisk, lsns, nsenter, lslocks, lsipc, dmesg, lslogins, lastlog2, hwclock, script, flock, setsid, ionice, blockdev | GPL-2.0+ and others |
 | iproute2 | 7.3.0 | ip, ss, bridge | GPL-2.0 |
 | e2fsprogs | 1.47.4 | debugfs, e2image, tune2fs, dumpe2fs, lsattr | GPL-2.0 |
 | acl / attr | 2.4.0 / 2.6.0 | getfacl / getfattr | GPL-2.0+, LGPL-2.1+ |
@@ -450,7 +455,7 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | SQLite | 3.54.0 | sqlite3 | Public domain |
 | libsodium / minisign | 1.0.22 / 0.12 | minisign (kit signature check) | ISC |
 | chkrootkit | 0.58b + Debian 0.58b-5 patches | chkrootkit/ (script + chkproc, chkdirs, ifpromisc, chkutmp, chkwtmp, chklastlog, strings-static) | BSD-2-Clause |
-| C0F helpers | 1.0.2 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
+| C0F helpers | 1.0.4 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
 | docker CLI / containerd ctr / runc | 29.10.2 / 2.4.3 / 1.5.3 | docker, ctr, runc | Apache-2.0 |
 | kubectl | 1.37.4 | kubectl | Apache-2.0 |
 | crictl | 1.37.0 | crictl (x86_64, aarch64 only) | Apache-2.0 |
@@ -465,46 +470,46 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `blkid` | 2: D11-004, D11-006 |
 | `blockdev` | 1: D03-020 |
 | `bridge` | 1: D05-009 |
-| `c0f-copy` | 33: D03-020, D05-013, D07-031, D08-005, D08-008, D08-018, D10-008, D11-012, D11-020, D12-006, D13-003, D13-004, D13-006, D14-002, D14-003, D14-004, D14-005, D14-006, D15-004, D16-001, D16-002, D16-003, D16-004, D16-005, D17-002, D17-005, D17-006, D18-002, D18-003, D18-005, D18-006, D18-008, D22-001 |
+| `c0f-copy` | 36: D02-012, D03-020, D05-013, D07-031, D08-005, D08-008, D08-018, D10-008, D11-012, D11-020, D12-006, D13-003, D13-004, D13-006, D14-002, D14-003, D14-004, D14-005, D14-006, D14-007, D15-004, D16-001, D16-002, D16-003, D16-004, D16-005, D17-002, D17-005, D17-006, D18-002, D18-003, D18-005, D18-006, D18-008, D18-022, D22-001 |
 | `c0f-logins` | 2: D07-001, D07-010 |
 | `c0f-memdump` | 2: D03-010, D03-011 |
 | `c0f-sshkey` | 1: D07-032 |
 | `c0f-x11` | 3: D17-002, D17-003, D17-004 |
-| `cat` | 63: D01-001, D01-003, D01-005, D01-007, D01-008, D01-009, D01-010, D01-012, D01-015, D02-002, D02-003, D02-006, D02-010, D03-001, D03-002, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-010, D04-011, D04-012, D04-013, D04-014, D05-001, D05-016, D05-017, D05-018, D05-020, D05-099, D06-012, D06-014, D06-018, D07-001, D07-021, D07-031, D07-034, D08-010, D08-016, D09-003, D09-005, D10-002, D10-005, D10-008, D11-003, D12-009, D12-010, D13-003, D13-004, D14-002, D14-003, D14-005, D16-001, D18-002, D18-003, D21-002, D23-001, D23-002, D23-003, D23-005, D23-006 |
+| `cat` | 65: D01-001, D01-003, D01-005, D01-007, D01-008, D01-009, D01-010, D01-012, D01-015, D02-002, D02-003, D02-006, D02-010, D02-012, D03-001, D03-002, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-010, D04-011, D04-012, D04-013, D04-014, D05-001, D05-016, D05-017, D05-018, D05-020, D05-099, D06-012, D06-014, D06-018, D07-001, D07-021, D07-031, D07-034, D08-010, D08-016, D09-003, D09-005, D10-002, D10-005, D10-008, D11-003, D12-009, D12-010, D13-003, D13-004, D14-002, D14-003, D14-005, D14-007, D16-001, D18-002, D18-003, D21-002, D23-001, D23-002, D23-003, D23-005, D23-006 |
 | `chkrootkit` | 1: D23-009 |
 | `chmod` | 2: D04-005, D04-008 |
 | `cp` | 7: D06-008, D07-012, D09-004, D10-001, D10-005, D10-009, D10-020 |
 | `crictl` | 2: D18-001, D18-007 |
-| `ctr` | 2: D18-001, D18-007 |
-| `cut` | 49: D01-003, D02-004, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D05-099, D06-008, D07-010, D07-021, D07-025, D07-031, D07-034, D08-005, D09-003, D09-004, D10-002, D10-005, D10-008, D10-009, D10-020, D11-005, D11-006, D11-009, D11-011, D11-013, D11-014, D11-020, D11-021, D12-010, D13-004, D16-005, D17-002, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D19-005, D20-001, D22-001, D23-003, D23-004 |
+| `ctr` | 6: D14-007, D18-001, D18-007, D18-020, D18-021, D18-022 |
+| `cut` | 52: D01-003, D02-004, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D05-099, D06-008, D07-010, D07-021, D07-025, D07-031, D07-034, D08-005, D09-003, D09-004, D10-002, D10-005, D10-008, D10-009, D10-020, D11-005, D11-006, D11-009, D11-011, D11-013, D11-014, D11-020, D11-021, D12-010, D13-004, D14-007, D16-005, D17-002, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D18-021, D18-022, D19-005, D20-001, D22-001, D23-003, D23-004 |
 | `date` | 18: D01-014, D02-001, D02-010, D03-001, D04-004, D05-001, D05-013, D05-099, D07-021, D10-001, D10-002, D10-005, D10-007, D10-008, D11-013, D12-010, D13-004, D18-002 |
 | `dd` | 5: D03-011, D03-020, D08-010, D14-002, D14-003 |
 | `debugfs` | 1: D11-021 |
-| `df` | 10: D03-001, D03-010, D03-020, D04-008, D05-001, D11-002, D11-005, D11-021, D18-002, D18-020 |
+| `df` | 13: D03-001, D03-010, D03-020, D04-008, D05-001, D11-002, D11-005, D11-021, D14-007, D18-002, D18-020, D18-021, D18-022 |
 | `dmesg` | 1: D23-010 |
 | `dmidecode` | 1: D01-006 |
-| `docker` | 8: D07-021, D09-005, D11-003, D18-001, D18-002, D18-003, D18-020, D19-004 |
-| `du` | 3: D10-008, D14-005, D18-001 |
+| `docker` | 11: D07-021, D09-005, D11-003, D14-007, D18-001, D18-002, D18-003, D18-020, D18-021, D18-022, D19-004 |
+| `du` | 5: D10-008, D14-005, D14-007, D18-001, D18-022 |
 | `dumpe2fs` | 3: D01-014, D11-005, D11-021 |
 | `e2image` | 1: D11-021 |
 | `env` | 1: D01-005 |
 | `fdisk` | 1: D11-004 |
-| `file` | 11: D02-004, D03-020, D07-010, D07-032, D10-001, D10-009, D10-020, D12-006, D12-009, D12-010, D16-001 |
-| `find` | 22: D02-004, D07-032, D08-010, D08-018, D10-008, D10-009, D11-009, D11-011, D11-013, D11-014, D12-006, D12-009, D13-003, D13-004, D13-006, D14-005, D16-002, D16-004, D17-005, D18-005, D23-005, D23-008 |
+| `file` | 13: D02-004, D03-020, D07-010, D07-032, D10-001, D10-009, D10-020, D12-006, D12-009, D12-010, D14-002, D14-007, D16-001 |
+| `find` | 25: D02-004, D02-012, D07-032, D08-010, D08-018, D10-008, D10-009, D11-009, D11-011, D11-013, D11-014, D12-006, D12-009, D13-003, D13-004, D13-006, D14-002, D14-005, D14-007, D16-002, D16-004, D17-005, D18-005, D23-005, D23-008 |
 | `findmnt` | 2: D11-002, D11-003 |
-| `free` | 8: D01-009, D03-001, D03-010, D03-020, D04-008, D05-001, D11-021, D18-020 |
+| `free` | 11: D01-009, D03-001, D03-010, D03-020, D04-008, D05-001, D11-021, D14-007, D18-020, D18-021, D18-022 |
 | `getcap` | 1: D11-009 |
 | `getfacl` | 1: D11-010 |
 | `getfattr` | 1: D11-010 |
-| `head` | 34: D01-005, D01-008, D01-014, D02-004, D02-010, D02-011, D04-015, D05-009, D05-017, D06-012, D06-018, D07-002, D07-021, D07-025, D08-010, D08-018, D09-004, D10-005, D10-008, D11-003, D11-009, D12-005, D12-009, D14-002, D14-005, D15-003, D16-004, D18-001, D18-005, D21-002, D23-001, D23-003, D23-005, D23-006 |
-| `hwclock` | 2: D02-006, D02-010 |
+| `head` | 37: D01-005, D01-008, D01-014, D02-004, D02-010, D02-011, D02-012, D04-015, D05-009, D05-017, D06-012, D06-018, D07-002, D07-021, D07-025, D08-010, D08-018, D09-004, D10-005, D10-008, D11-003, D11-009, D12-005, D12-009, D14-002, D14-003, D14-005, D14-007, D15-003, D16-004, D18-001, D18-005, D21-002, D23-001, D23-003, D23-005, D23-006 |
+| `hwclock` | 3: D02-006, D02-010, D02-012 |
 | `id` | 22: D01-015, D02-010, D07-031, D07-032, D07-034, D08-005, D08-008, D10-005, D12-009, D14-006, D15-004, D16-001, D16-002, D16-003, D16-004, D17-002, D17-005, D17-006, D18-001, D18-002, D18-003, D18-006 |
 | `ip` | 8: D05-006, D05-007, D05-008, D05-009, D06-008, D06-018, D12-010, D18-003 |
 | `ipset` | 1: D06-004 |
 | `jq` | 1: D18-002 |
 | `kubectl` | 2: D19-001, D19-005 |
 | `lastlog2` | 1: D07-013 |
-| `ls` | 40: D01-005, D01-013, D01-014, D03-001, D03-002, D04-004, D04-009, D04-012, D04-014, D06-012, D06-017, D07-014, D07-021, D07-025, D07-031, D07-032, D07-034, D08-010, D09-004, D10-001, D10-008, D10-009, D10-020, D11-006, D11-010, D12-010, D13-006, D14-002, D14-003, D16-005, D17-001, D17-005, D18-002, D18-003, D18-006, D18-007, D21-002, D23-001, D23-002, D23-008 |
+| `ls` | 43: D01-005, D01-013, D01-014, D02-012, D03-001, D03-002, D04-004, D04-009, D04-012, D04-014, D06-012, D06-017, D07-014, D07-021, D07-025, D07-031, D07-032, D07-034, D08-010, D09-004, D10-001, D10-008, D10-009, D10-020, D11-006, D11-010, D12-010, D13-006, D14-002, D14-003, D14-007, D16-005, D17-001, D17-005, D18-002, D18-003, D18-006, D18-007, D18-022, D21-002, D23-001, D23-002, D23-008 |
 | `lsattr` | 1: D08-017 |
 | `lsblk` | 1: D01-011 |
 | `lsipc` | 1: D04-014 |
@@ -513,40 +518,40 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `lsns` | 1: D04-009 |
 | `lsof` | 1: D04-006 |
 | `md5sum` | 1: D10-020 |
-| `mkdir` | 28: D03-020, D04-004, D05-013, D07-021, D07-031, D08-005, D08-018, D09-004, D10-001, D10-005, D10-008, D10-009, D10-020, D11-012, D13-006, D14-002, D14-004, D14-005, D16-005, D17-002, D18-002, D18-003, D18-006, D18-007, D18-008, D19-005, D20-001, D22-001 |
+| `mkdir` | 31: D02-012, D03-020, D04-004, D05-013, D07-021, D07-031, D08-005, D08-018, D09-004, D10-001, D10-005, D10-008, D10-009, D10-020, D11-012, D13-006, D14-002, D14-004, D14-005, D14-007, D16-005, D17-002, D18-002, D18-003, D18-006, D18-007, D18-008, D18-022, D19-005, D20-001, D22-001 |
 | `nft` | 3: D06-002, D06-003, D18-003 |
 | `nsenter` | 1: D18-003 |
 | `pgrep` | 1: D05-013 |
 | `pkill` | 1: D05-013 |
-| `printf` | 116: D01-003, D01-004, D01-005, D01-007, D01-014, D02-001, D02-005, D02-007, D02-008, D02-010, D02-011, D03-001, D03-010, D03-011, D03-020, D03-022, D04-004, D04-005, D04-008, D04-010, D05-010, D05-012, D05-013, D05-015, D05-018, D06-005, D06-006, D06-008, D06-012, D06-014, D06-017, D07-001, D07-002, D07-010, D07-012, D07-014, D07-021, D07-023, D07-025, D07-031, D07-032, D07-033, D07-034, D08-002, D08-003, D08-005, D08-008, D08-017, D08-018, D09-001, D09-002, D09-003, D09-004, D09-005, D09-006, D09-007, D10-001, D10-002, D10-005, D10-007, D10-008, D10-009, D10-020, D11-003, D11-005, D11-006, D11-008, D11-009, D11-010, D11-011, D11-013, D11-014, D11-020, D11-021, D12-003, D12-005, D12-006, D12-008, D12-009, D12-010, D13-002, D13-003, D13-004, D14-005, D14-006, D15-003, D15-004, D16-001, D16-002, D16-003, D16-004, D16-005, D17-001, D17-002, D17-003, D17-004, D17-005, D17-006, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D19-004, D19-005, D20-001, D21-002, D22-001, D23-003, D23-005, D23-006, D23-007, D23-008 |
-| `ps` | 15: D04-001, D04-002, D04-003, D07-001, D07-021, D16-003, D17-001, D18-002, D18-003, D18-006, D18-007, D18-020, D19-001, D22-001, D23-006 |
+| `printf` | 121: D01-003, D01-004, D01-005, D01-007, D01-014, D02-001, D02-005, D02-007, D02-008, D02-010, D02-011, D02-012, D03-001, D03-010, D03-011, D03-020, D03-022, D04-004, D04-005, D04-008, D04-010, D05-010, D05-012, D05-013, D05-015, D05-018, D06-005, D06-006, D06-008, D06-012, D06-014, D06-017, D07-001, D07-002, D07-010, D07-012, D07-014, D07-021, D07-023, D07-025, D07-031, D07-032, D07-033, D07-034, D08-002, D08-003, D08-005, D08-008, D08-017, D08-018, D09-001, D09-002, D09-003, D09-004, D09-005, D09-006, D09-007, D10-001, D10-002, D10-005, D10-007, D10-008, D10-009, D10-020, D11-003, D11-005, D11-006, D11-008, D11-009, D11-010, D11-011, D11-013, D11-014, D11-020, D11-021, D12-003, D12-005, D12-006, D12-008, D12-009, D12-010, D13-002, D13-003, D13-004, D14-002, D14-005, D14-006, D14-007, D15-003, D15-004, D16-001, D16-002, D16-003, D16-004, D16-005, D17-001, D17-002, D17-003, D17-004, D17-005, D17-006, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D18-021, D18-022, D19-004, D19-005, D20-001, D21-002, D22-001, D23-003, D23-005, D23-006, D23-007, D23-008 |
+| `ps` | 18: D02-012, D04-001, D04-002, D04-003, D07-001, D07-021, D14-007, D16-003, D17-001, D18-002, D18-003, D18-006, D18-007, D18-020, D18-022, D19-001, D22-001, D23-006 |
 | `readlink` | 19: D01-003, D01-012, D01-015, D02-003, D02-004, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-011, D09-004, D09-005, D11-003, D12-009, D16-001, D18-003, D23-005 |
 | `runc` | 1: D18-001 |
 | `setsid` | 1: D05-001 |
 | `sfdisk` | 1: D11-004 |
 | `sha256sum` | 18: D01-003, D01-013, D02-003, D02-004, D04-004, D04-005, D04-008, D05-099, D07-025, D09-004, D10-008, D10-009, D11-011, D11-014, D13-004, D13-006, D23-003, D23-004 |
-| `sort` | 25: D01-014, D02-004, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D10-001, D10-009, D11-003, D11-009, D11-013, D11-014, D12-010, D13-003, D13-004, D14-003, D18-002, D18-003, D18-005, D23-004, D23-006, D23-007, D23-008 |
+| `sort` | 32: D01-014, D02-004, D02-012, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D10-001, D10-009, D11-003, D11-009, D11-013, D11-014, D12-010, D13-003, D13-004, D14-002, D14-003, D14-004, D14-005, D14-007, D18-002, D18-003, D18-005, D18-021, D18-022, D23-004, D23-006, D23-007, D23-008 |
 | `split` | 8: D07-010, D07-021, D08-017, D10-002, D10-020, D12-009, D12-010, D23-007 |
 | `sqlite3` | 3: D06-008, D07-012, D10-005 |
 | `ss` | 5: D05-002, D05-003, D09-005, D18-003, D23-007 |
 | `stat` | 29: D01-014, D03-011, D03-020, D04-001, D04-003, D04-004, D04-005, D04-008, D05-099, D07-021, D07-025, D08-010, D09-004, D10-008, D10-009, D11-011, D11-012, D11-014, D12-006, D12-009, D12-010, D13-003, D13-004, D16-001, D17-001, D17-002, D17-003, D17-004, D18-005 |
 | `sysctl` | 2: D05-020, D06-010 |
-| `tail` | 13: D01-014, D04-004, D05-013, D08-002, D09-005, D11-003, D12-010, D14-002, D14-003, D14-005, D18-003, D23-006, D23-010 |
+| `tail` | 14: D01-014, D04-004, D05-013, D08-002, D09-005, D11-003, D12-010, D14-002, D14-003, D14-005, D14-007, D18-003, D23-006, D23-010 |
 | `tcpdump` | 1: D05-001 |
 | `test` | 2: D08-010, D18-002 |
 | `timeout` | 1: D05-001 |
-| `tr` | 56: D01-003, D01-005, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-010, D04-011, D05-013, D06-008, D07-001, D07-010, D07-021, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D09-005, D10-005, D10-008, D10-009, D11-005, D11-006, D11-013, D11-020, D11-021, D12-003, D12-008, D12-009, D12-010, D16-001, D16-005, D17-001, D17-002, D17-003, D17-004, D18-002, D18-003, D18-005, D18-007, D18-008, D18-020, D19-005, D20-001, D22-001, D23-001, D23-004, D23-005, D23-006, D23-007, D23-008 |
+| `tr` | 60: D01-003, D01-005, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-010, D04-011, D05-013, D06-008, D07-001, D07-010, D07-021, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D09-005, D10-005, D10-008, D10-009, D11-005, D11-006, D11-013, D11-020, D11-021, D12-003, D12-008, D12-009, D12-010, D14-002, D14-007, D16-001, D16-005, D17-001, D17-002, D17-003, D17-004, D18-002, D18-003, D18-005, D18-007, D18-008, D18-020, D18-021, D18-022, D19-005, D20-001, D22-001, D23-001, D23-004, D23-005, D23-006, D23-007, D23-008 |
 | `tune2fs` | 1: D11-005 |
 | `uname` | 2: D01-001, D23-003 |
 | `uniq` | 1: D08-010 |
 | `uptime` | 1: D02-002 |
 | `vmstat` | 1: D01-009 |
-| `wc` | 10: D04-005, D04-008, D04-012, D07-010, D10-008, D11-020, D12-009, D13-003, D13-004, D23-004 |
+| `wc` | 11: D02-012, D04-005, D04-008, D04-012, D07-010, D10-008, D11-020, D12-009, D13-003, D13-004, D23-004 |
 | `xargs` | 2: D07-032, D11-009 |
 | `xtables-legacy-multi` | 2: D06-001, D18-003 |
 | `xtables-nft-multi` | 2: D06-002, D18-003 |
 
-Also in the kit (support programs, used by the collector itself or inside other tools): `7zzs`, `ionice`, `minisign`, `pmap`, `script`, `shred`, `wipefs`.
+Also in the kit (support programs, used by the collector itself or inside other tools): `7zzs`, `ionice`, `minisign`, `pmap`, `script`.
 
 ## Server programs C0F may call
 
@@ -557,7 +562,8 @@ Only when present on the examined system. They are not trusted: every use is log
 | `VBoxManage` | D20-001 |
 | `a` | D16-001 |
 | `aa-status` | D06-014 |
-| `apk` | D02-011, D10-020 |
+| `adjtimex` | D02-012 |
+| `apk` | D02-011, D02-012, D10-020 |
 | `apt` | D10-001 |
 | `arcstat` | D11-008 |
 | `at` | D08-002 |
@@ -577,9 +583,9 @@ Only when present on the examined system. They are not trusted: every use is log
 | `dmsetup` | D11-006 |
 | `dnf` | D10-001, D10-005 |
 | `dnf5` | D10-005 |
-| `docker` | D18-002, D18-020 |
+| `docker` | D14-007, D18-002, D18-020, D18-021, D18-022 |
 | `dpkg` | D10-020 |
-| `dpkg-query` | D02-011 |
+| `dpkg-query` | D02-011, D02-012 |
 | `exe` | D04-011 |
 | `exportfs` | D05-018 |
 | `fail2ban-client` | D06-008 |
@@ -625,14 +631,14 @@ Only when present on the examined system. They are not trusted: every use is log
 | `pacman` | D10-001, D10-020 |
 | `pct` | D20-001 |
 | `php` | D13-002 |
-| `podman` | D18-006 |
+| `podman` | D14-007, D18-001, D18-006, D18-007, D18-020, D18-021, D18-022 |
 | `ps` | D23-006 |
 | `qm` | D20-001 |
 | `rc-status` | D09-006 |
 | `rc-update` | D09-006 |
 | `repquota` | D11-008 |
 | `resolvectl` | D05-012, D05-013 |
-| `rpm` | D01-014, D02-011, D09-004, D10-001, D10-007, D10-009, D10-020 |
+| `rpm` | D01-014, D02-011, D02-012, D09-004, D10-001, D10-007, D10-009, D10-020 |
 | `runlevel` | D09-007 |
 | `semodule` | D06-012 |
 | `service` | D09-006 |
@@ -643,15 +649,16 @@ Only when present on the examined system. They are not trusted: every use is log
 | `ss` | D23-007 |
 | `sshd` | D07-033 |
 | `sv` | D09-006 |
-| `systemctl` | D08-003, D09-001, D09-002, D09-003, D09-007, D17-001 |
+| `systemctl` | D02-012, D08-003, D09-001, D09-002, D09-003, D09-007, D17-001 |
 | `systemd-detect-virt` | D01-005 |
 | `tc` | D06-017 |
-| `timedatectl` | D02-005 |
+| `timedatectl` | D02-005, D02-012 |
 | `tmux` | D16-005 |
 | `ufw` | D06-005 |
 | `unbound-control` | D05-013 |
 | `virsh` | D20-001 |
 | `virt-top` | D20-001 |
+| `vmware-toolbox-cmd` | D02-012 |
 | `w` | D07-002 |
 | `wg` | D05-010 |
 | `who` | D07-002 |

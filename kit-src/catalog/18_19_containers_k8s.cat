@@ -86,8 +86,8 @@ ref: draft-7
 cmd: container_exports
 out: exports
 opt: CEXPORT
-req: [ -S /var/run/docker.sock ] || [ -S /run/docker.sock ]
-purpose: docker export of every container (including stopped ones) as tar (read-only operation).
+req: [ -S /var/run/docker.sock ] || [ -S /run/docker.sock ] || has podman
+purpose: docker or podman export of every container (including stopped ones) as tar (read-only operation). Only when you answer Y to the container question.
 expect: exports/<container>.tar per container.
 empty: Not applicable without Docker containers.
 value: Complete container filesystems for offline analysis.
@@ -143,3 +143,27 @@ value: Malicious workloads, RBAC changes, admission webhooks (cluster persistenc
 changes: Read requests are recorded in the API server audit log.
 sensitive: yes
 ref: draft-8; draft-16
+
+[D18-021] FUNC kit 28800
+cmd: container_images_save
+out: images
+opt: CEXPORT
+req: [ -S /var/run/docker.sock ] || [ -S /run/docker.sock ] || has podman
+purpose: docker or podman save of every image (layers and metadata as tar). Only when you answer Y to the container question.
+expect: images/<image id>.tar per image.
+empty: Not applicable without Docker images; skipped when the answer is N.
+value: The exact images the containers were started from, for offline analysis of planted files and changed layers.
+sensitive: yes
+ref: draft-16
+
+[D18-022] FUNC kit 28800
+cmd: container_volumes_copy
+out: volumes-and-binds
+opt: CEXPORT
+req: [ -S /var/run/docker.sock ] || [ -S /run/docker.sock ] || has podman || [ -d /var/lib/kubelet ] || [ -d /var/lib/containers/storage/volumes ]
+purpose: Data of every named volume and every bind-mounted host folder of every container (system folders excluded). Only when you answer Y to the container question.
+expect: volumes-and-binds/<path>/ copies.
+empty: Not applicable without volumes; skipped when the answer is N.
+value: Application data, databases and uploads that live outside the container filesystem.
+sensitive: yes
+ref: draft-16

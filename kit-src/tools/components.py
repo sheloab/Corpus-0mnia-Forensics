@@ -9,7 +9,7 @@ def components(V):
      ("GNU coreutils", "9.12", "ls, stat, sha256sum, md5sum, date, timeout, cp, dd, sort, ...", "GPL-3.0+", "https://ftp.gnu.org/gnu/coreutils/", "GPG signature"),
      ("GNU findutils", "4.11.0", "find, xargs", "GPL-3.0+", "https://ftp.gnu.org/gnu/findutils/", "GPG signature"),
      ("GNU tar", "1.35", "tar", "GPL-3.0+", "https://ftp.gnu.org/gnu/tar/", "GPG signature"),
-     ("util-linux", "2.42.4", "lsblk, findmnt, blkid, fdisk, sfdisk, lsns, nsenter, lslocks, lsipc, dmesg, lslogins, lastlog2, hwclock, script, flock, setsid, ionice, blockdev, wipefs", "GPL-2.0+ and others", "https://www.kernel.org/pub/linux/utils/util-linux/", "kernel.org signature"),
+     ("util-linux", "2.42.4", "lsblk, findmnt, blkid, fdisk, sfdisk, lsns, nsenter, lslocks, lsipc, dmesg, lslogins, lastlog2, hwclock, script, flock, setsid, ionice, blockdev", "GPL-2.0+ and others", "https://www.kernel.org/pub/linux/utils/util-linux/", "kernel.org signature"),
      ("iproute2", "7.3.0", "ip, ss, bridge", "GPL-2.0", "https://www.kernel.org/pub/linux/utils/net/iproute2/", "kernel.org signature"),
      ("e2fsprogs", "1.47.4", "debugfs, e2image, tune2fs, dumpe2fs, lsattr", "GPL-2.0", "https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/", "kernel.org signature"),
      ("acl / attr", "2.4.0 / 2.6.0", "getfacl / getfattr", "GPL-2.0+, LGPL-2.1+", "https://download.savannah.nongnu.org/releases/", "GPG signature"),

@@ -23,9 +23,10 @@ DOM = {"D01": ("01_system", "System identity and state"), "D02": ("02_time", "Ti
        "D17": ("17_desktop_gui", "Desktop / GUI"), "D18": ("18_containers", "Containers"), "D19": ("19_kubernetes", "Kubernetes"),
        "D20": ("20_virtualization", "Virtualization"), "D21": ("21_cloud_agents", "Cloud agents"),
        "D22": ("22_security_tools", "Security tools"), "D23": ("23_kernel_rootkit", "Kernel and rootkit checks")}
-OPT = {"RAM": "--no-ram", "SWAP": "--no-swap", "PCAP": "--no-pcap", "TIMELINE": "--no-timeline", "E2IMAGE": "--no-e2image",
-       "CEXPORT": "--no-container-export", "DBBINLOG": "--no-db-binlogs", "DBWAL": "--no-db-wal", "DBDATA": "--no-db-data",
-       "PDUMP": "--no-process-dumps", "SCREENSHOT": "--no-screenshot", "CLIPBOARD": "--no-clipboard"}
+OPT = {"RAM": "memory dump question (default Y)", "SWAP": "swap=N in c0f.conf", "PCAP": "pcap=N in c0f.conf", "TIMELINE": "timeline=N in c0f.conf", "E2IMAGE": "e2image=N in c0f.conf",
+       "CEXPORT": "containers question (default N)", "DBBINLOG": "db_binlogs=N in c0f.conf", "DBWAL": "db_wal=N in c0f.conf", "DBDATA": "db_data=N in c0f.conf",
+       "DBFORENSIC": "database question (default N)",
+       "PDUMP": "process_dumps=N in c0f.conf", "SCREENSHOT": "screenshot=N in c0f.conf", "CLIPBOARD": "clipboard=N in c0f.conf"}
 
 # lib functions: name -> body (without comment lines)
 FUN = {}
@@ -93,8 +94,8 @@ o.append("**How** shows the command (CMD), the files/folders copied with `c0f-co
          "(FUNC, in `lib/c0f-lib.sh`). **Kit tools** are the trusted static programs from `bin/<arch>/` that the item uses "
          "(shell built-ins and BusyBox/coreutils basics such as `cat`, `find`, `sort` are not listed). **Server programs** "
          "are used only when they exist on the examined system (e.g. `rpm`, `systemctl`); each use is recorded as "
-         "`UNTRUSTED_TOOL` in `tools-used.csv`. **Limit** is the default time limit (`--timeout-factor N` multiplies it; "
-         "in an interactive run you are asked whether to wait longer).\n")
+         "`UNTRUSTED_TOOL` in `tools-used.csv`. **Limit** is the default time limit (`timeout_factor` in c0f.conf multiplies it; "
+         "an item that reaches its limit is stopped and its partial output is kept).\n")
 o.append("Status of every item after a run: `99_custody/items.tsv`, `report.txt`, `failures.csv`, `not-collected.csv`.\n")
 o.append("## Domains\n\n| Domain | Output folder | Items |\n|---|---|---|")
 cnt = {}
@@ -127,7 +128,7 @@ for d in sorted(DOM):
             srvuse.setdefault(b, []).append(r["id"])
         flags = []
         if r["option"] not in ("", "-"):
-            flags.append(f"off with `{OPT.get(r['option'], r['option'])}`")
+            flags.append(f"optional: {OPT.get(r['option'], r['option'])}")
         if r["sensitive"] == "yes":
             flags.append("sensitive")
         if r["changes_system"].strip().lower() not in ("", "-", "no", "none"):

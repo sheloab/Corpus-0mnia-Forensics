@@ -5,8 +5,8 @@
     cd C0F-KIT
     sudo ./c0f
 
-Answer three questions (or press **Enter** at each one for the default), type `YES`, wait, and take the encrypted archive.
-The long version of every step, with real output, is in [GUIDE.md](GUIDE.md); every option is in [REFERENCE.md](REFERENCE.md).
+Answer the questions (or press **Enter** at each one for the default), type `YES`, wait, and take the encrypted archive.
+The long version of every step, with real output, is in [GUIDE.md](GUIDE.md); every item is in [REFERENCE.md](REFERENCE.md).
 
 ---
 
@@ -42,42 +42,46 @@ and does not use the programs of the machine under examination.
     cd /media/usb/C0F-KIT
     sudo ./c0f
 
-(If you are not root, C0F tries `sudo` first; if that is not possible it prints a warning and continues without root.) First it checks its own files:
-signature and SHA-256 of every kit file. `KIT INTEGRITY: VERIFIED` is what you want. If the check fails, C0F prints
-`WARNING: KIT VERIFICATION FAILED - collection continues anyway (status COMPROMISED)`, collects anyway, and the report says the kit was not trusted:
-then get a fresh copy of the release, verify it (step 1) and run again if you can.
+There are no options to learn: you start C0F and answer questions. (If you are not root, C0F tries `sudo` first; if that is not possible it prints a warning and continues without root.)
+First it checks its own files: signature and SHA-256 of every kit file. `KIT INTEGRITY: VERIFIED` is what you want. If the check fails, C0F shows
+`WARNING: THE KIT CHECK FAILED`: the integrity of the tools may be compromised, changed or tampered with, which can affect the integrity of the collected data.
+Download the kit again from the official repository. C0F then **continues anyway** (evidence first) and the report says the kit was not trusted.
 
-## Step 4 - answer the questions (Enter = default)
+To check the kit and nothing else: `sudo ./c0f --verify`. It writes `kit_verify_report.log` (host, IP, date, time, result) in the kit folder and stops.
 
-| Question | What to type | If you press Enter |
-|---|---|---|
-| Save output to | the folder for the result, ideally on external media (it is created if it does not exist) | `<kit folder>/<HOSTNAME>`; if that cannot be written C0F tells you which other folder it uses |
-| Case ID | letters, digits, `.` `_` `-` (max 64), e.g. `2026Dec17` | date-time stamp, e.g. `20261217-101530` |
-| Incident name | free text (max 120), e.g. `Case on XYZ123. Ltd` | `C0F for Linux on 2026-12-17 10:15:30` |
-| Collector name | your name or alias (max 64), e.g. `Anynymous007` | `anonymous` |
-| Current time from a TRUSTED clock | the UTC time from your phone or GPS, `YYYY-MM-DD HH:MM:SS` | skipped |
-| Collector note | why you collect (free text) | skipped |
+## Step 4 - answer the questions (Enter after each answer; Enter alone = the default)
+
+| # | Question | What to type | If you press Enter |
+|---|---|---|---|
+| 1 | Memory dump | **Enter = take the dump**, `N` = skip. C0F first shows the installed RAM and says the dump needs about the same amount of EXTRA free storage | the memory dump is taken |
+| 2 | Incident ID | letters, digits, `.` `_` `-` (max 64), e.g. `2026Dec17` | date-time stamp, e.g. `20261217-101530` |
+| 3 | Incident name | free text (max 120), e.g. `Case on XYZ123. Ltd` | `C0F for Linux on 2026-12-17 10:15:30` |
+| 4 | Collector name | your name or alias (max 64) | `anonymous` |
+| 5 | Output folder | the default (the kit folder + `/<hostname>`) is shown: `Y` or Enter keeps it; `N` lets you type another path, then confirm it with `Y` (`N` asks for the path again) | the default folder |
+| 6 | Containers (only asked when Docker/Podman is found) | `Y` also collects container filesystems, images and volume data (big and slow). All container configuration is always collected | `N`; no answer in 2 minutes = `N` |
+| 7 | Database forensic data (only asked when a database is found) | `Y` also collects redo/undo logs, tempdb, transaction logs, audit files, main data files, backups and, with a login you type, live sessions, users and privileges. No table contents are collected; the login stays in memory | `N`; no answer in 2 minutes = `N` |
 
 Then read the **warning screen** and type `YES` (anything else aborts and nothing is collected).
 
 ## Step 5 - wait
 
-Nothing more to type. The screen shows `(n/227)` progress. The order follows how fast evidence disappears: RAM and live state
-first, then logs and files. When a slow item reaches its time limit, C0F asks: **Enter stops it now** (partial output is kept), or type minutes to wait longer;
-no answer within 2 minutes = stop. `--no-timeout-prompt` turns the question off; `--timeout-factor 3` gives every item three times as long.
+Nothing more to type. The screen shows `(n/232)` progress. The order follows how fast evidence disappears: RAM and live state
+first, then logs and files. Every item has a fixed safety time limit; an item that reaches it is stopped and its partial output is kept.
+Only the memory dump can take more than 30 minutes. **Ctrl+C stops C0F; everything collected so far stays in the output folder.**
+Items with nothing to collect are still listed (status EMPTY / NOT FOUND); the HTML report shows them as "no data found".
 
-## Step 6 - closing questions and the result
+## Step 6 - the result
 
-At the end C0F asks for the trusted clock again and a closing note (Enter to skip), then writes one encrypted archive and prints:
+C0F writes one encrypted archive and prints:
 
     Evidence archive : <HOST>_<IP>_<date>_<time>-<5 digits>_UTC<offset>.7z
     Output folder    : the folder that holds the archive and its files
     HTML report      : inside the archive, after extracting: <name>/C0F Linux <HOST>-....html
     Report (readable): ...report.txt        Custody summary : ...custody.txt      SHA-256: ...sha256
-    Archive password : the short hostname of this server
+    Archive password : the real short hostname of this server
 
-The archive is AES-256 7-Zip with encrypted file names. **The default password is the short host name** (use `--password` or
-`--password-prompt` to set your own). `COLLECTION FINISHED - status: COMPLETE` means every item ran; `PARTIAL (...)` or `COMPROMISED` (kit not trusted) is explained in `report.txt`. Take the whole output folder.
+The archive is AES-256 7-Zip with encrypted file names. **The password is the short host name exactly as the server reports it** (the name in the file name may have
+unsafe characters replaced by `-`; the password is the real name). `COLLECTION FINISHED - status: COMPLETE` means every item ran; `PARTIAL (...)` or `COMPROMISED` (kit not trusted) is explained in `report.txt`. Take the whole output folder.
 
 ## Step 7 - take the result and check it
 
@@ -98,26 +102,24 @@ extracted folder; it also re-checks every file against its recorded hash and war
 
 ## Unattended run (no questions at all)
 
-    sudo ./c0f --yes --out /media/usb/evidence
-    sudo ./c0f --yes --case 2026Dec17 --incident "Case on XYZ123. Ltd" --collector Anynymous007 --out /media/usb/evidence
+Copy `c0f.conf.template` to `c0f.conf` in the kit folder, write the answers (`memdump=Y`, `incident_id=...`, `output_folder=...`, `containers_images=N`, `db_forensic=N` ...), then:
 
-`--yes` gives anything you did not set its default. Useful over SSH or an EDR live-response shell.
+    sudo ./c0f --unattended
+    sudo ./c0f --unattended /path/to/my-answers.conf
 
-## Leave out big or intrusive parts
-
-`--no-ram  --no-swap  --no-pcap  --no-timeline  --no-e2image  --no-container-export  --no-process-dumps  --no-screenshot  --no-clipboard`
-`--dry-run` shows the warning screen and the space estimate and collects nothing - a good first test.
+Useful over SSH or an EDR live-response shell. The file is plain text, one `key=value` line per question; a key you leave out takes its default. Never put a database password in it.
+`dry_run=Y` in the file shows the warning screen and the space estimate and collects nothing - a good first test.
 
 ## If something goes wrong
 
 | Message or code | Meaning | What to do |
 |---|---|---|
-| `KIT INTEGRITY` is not `VERIFIED` (collection continues, status COMPROMISED) | a kit file is missing or changed (or antivirus removed it) | the evidence is still collected; get a fresh copy of the release, verify it, and run again if you can |
+| `KIT INTEGRITY` is not `VERIFIED` (collection continues, status COMPROMISED) | a kit file is missing or changed (or antivirus removed it) | the evidence is still collected; download the kit again from the official repository, verify it, and run again if you can |
 | `WARNING: C0F is NOT running as root` | run without root and `sudo` was not possible | collection continues with less data; run with `sudo ./c0f` for the full collection |
-| exit 2 | wrong option, a case ID with illegal characters, you did not type `YES`, or Ctrl+C | read the message; run again |
+| exit 2 | an unknown option, the answers file is missing, you did not type `YES`, or Ctrl+C | read the message; run again |
 | exit 3 | C0F cannot start at all: the kit folder cannot be found, or none of the kit's own BusyBox programs runs on this machine | fresh copy of the full kit; check the CPU type |
-| exit 1, `PARTIAL (...)` | some items failed, timed out or were skipped for space; the reason is in `report.txt` | normal on busy systems; use more space or `--timeout-factor 3` |
-| `WARNING` about free space | the output disk may be too small | collection continues and lists what could not be written; use `--out` on a bigger external disk next time |
+| exit 1, `PARTIAL (...)` | some items failed, timed out or were skipped for space; the reason is in `report.txt` | normal on busy systems; use more space |
+| `WARNING` about free space | the output disk may be too small | collection continues and lists what could not be written; choose a bigger external disk as the output folder next time |
 | `Output folder is now ...` | the folder you chose could not be written | C0F picked a fallback folder; the end notice shows where the result is |
 
 Exit codes: `0` COMPLETE, `1` PARTIAL, `2` usage error / aborted / interrupted, `3` C0F cannot start (no kit folder or no usable BusyBox). All details: [GUIDE.md](GUIDE.md).

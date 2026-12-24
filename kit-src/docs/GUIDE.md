@@ -20,7 +20,7 @@ The time-limit question in section 3 is shown with example values.
 | 3 | Output target chosen: USB disk or network share (preferred), or the server's own disk | writing to the examined disk overwrites free space |
 | 4 | Free space: about **RAM size + 5 to 30 GB**, and twice that while archiving (the warning screen shows an estimate) | see [section 9](#9-disk-space) |
 | 5 | SOC / EDR team informed | memory dump and packet capture can trigger EDR alerts |
-| 6 | A trusted clock at hand (phone, GPS) | C0F records it next to the server clock to measure clock drift |
+| 6 | Your answers ready: incident ID, incident name, collector name, and where the result goes | C0F asks for them at the start |
 | 7 | Root access (`sudo` or root login) | without root most items return DENIED |
 | 8 | Do **not** reboot, power off or clean up the server before and during collection | volatile evidence is lost |
 
@@ -63,16 +63,19 @@ a kit you verified yourself. Other results (QUESTIONABLE, COMPROMISED) are expla
 
 ### Step 3 - answer the questions
 
-| Prompt | What to type | Example |
-|---|---|---|
-| `Save output to [/media/usb/C0F-KIT/demo-server]:` | Enter = accept the folder in brackets, or type another folder | *(Enter)* |
-| `Case ID (letters/digits . _ -), Enter = <date-time stamp>:` | your case or ticket ID; letters, digits, dot, underscore, dash only (not asked when `--case` is given) | `IR-2026-0042` |
-| `Incident name (free text), Enter = C0F for Linux on <date time>:` | name of the incident or case (not asked when `--incident` is given) | `Case on XYZ123. Ltd` |
-| `Collector name, Enter = anonymous:` | your name or alias (not asked when `--collector` is given) | `J. Analyst` |
-| `Current time from a TRUSTED clock (phone/GPS), UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip:` | the UTC time from your phone/GPS | `2026-11-18 10:16:49` |
-| `Collector note (free text, Enter to skip):` | why you collect, ticket context | `web shell alert from WAF on demo-server` |
+There are no options to type: C0F asks. Press **Enter after every answer**; Enter alone takes the default shown.
 
-Between the questions C0F tests every kit tool on this server (`Self-test of kit tools`) and estimates the size.
+| # | Prompt | What to type | Example |
+|---|---|---|---|
+| 1 | `Take the memory dump? [Y/N] (Enter = Y):` | C0F first shows the installed RAM and says the dump needs about the same amount of EXTRA free storage on the output drive. Enter = take it; `N` = skip it | *(Enter)* |
+| 2 | `Incident ID (letters, digits . _ -  max 64), Enter = <date-time stamp>:` | your case or ticket ID | `IR-2026-0042` |
+| 3 | `Incident name (free text), Enter = C0F for Linux on <date time>:` | name of the incident or case | `Case on XYZ123. Ltd` |
+| 4 | `Collector name, Enter = anonymous:` | your name or alias | `J. Analyst` |
+| 5 | `Continue with this output folder? [Y/N] (Enter = Y):` | the default is `<kit folder>/<hostname>`. `N` asks for a new path, then `Use '<path>' as the output folder? [Y/N]`; `N` there asks for the path again | *(Enter)* |
+| 6 | `Also collect the container filesystems, images and volume data? [Y/N]` (only when Docker/Podman is found) | `Y` adds big items; the default is `N`, and no answer within 2 minutes is `N`. All container configuration is always collected | *(Enter)* |
+| 7 | `Collect database forensic data? [Y/N]` (only when a database is found) | `Y` adds redo/undo, tempdb, transaction logs, audit files, data files, backups and, with a login you type for each engine, live sessions, users and privileges. No table contents. Default `N`; no answer within 2 minutes is `N` | *(Enter)* |
+
+The kit check (step 2) always runs **before** the questions. After the questions C0F tests every kit tool on this server (`Self-test of kit tools`) and estimates the size.
 
 ### Step 4 - read the warning screen and type YES
 
@@ -87,7 +90,7 @@ Between the questions C0F tests every kit tool on this server (`Self-test of kit
     add entries to system logs (sudo/audit/journal), use CPU, disk I/O and disk space, and may trigger
     EDR alerts (memory dump, packet capture). Inform the SOC/EDR team first.
  5. Output folder : /evidence   (on the examined system's disk: YES)
-    Estimated size: ~4.5 GB (rough; ~2x needed while archiving)   Free space: 37.7 GB   Items: 227
+    Estimated size: ~4.5 GB (rough; ~2x needed while archiving)   Free space: 37.7 GB   Items: 232
  6. Do not power off, reboot or clean up this host before the collection has finished.
  !  Writing to the examined system overwrites free space (less chance to recover deleted files).
 Type YES to continue, anything else to abort: YES
@@ -104,8 +107,8 @@ Type YES to continue, anything else to abort: no
 ### Step 5 - collection (no input needed)
 
 ```
-[C0F] Collection started 2026-11-18T10:16:52.736185584Z (227 catalog items). Progress is also written to /evidence/.work-…/tmp/collector.log
-[C0F] (1/227) D02 02_time
+[C0F] Collection started 2026-11-18T10:16:52.736185584Z (232 catalog items). Progress is also written to /evidence/.work-…/tmp/collector.log
+[C0F] (1/232) D02 02_time
 [C0F] (12/227) D01 01_system
 [C0F] (27/227) D03 03_memory
 [C0F] (29/227) D04 04_processes
@@ -118,11 +121,11 @@ One line is printed each time a new domain starts. Items that fail are reported 
 run continues. If the SSH session drops, the collection keeps running (follow `collector.log`).
 If an item reaches its time limit you are asked what to do - see [section 3](#3-when-an-item-reaches-its-time-limit).
 
-### Step 6 - closing questions
+### Step 6 - archive
+
+There is nothing more to answer. C0F writes the manifest, report and chain of custody, then creates the encrypted archive:
 
 ```
-Current time from a TRUSTED clock again (UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip): 2026-11-18 10:18:35
-Collector closing note (Enter to skip): collection done, archive handed to SOC
 [C0F] Creating encrypted archive (7-Zip AES-256, file names encrypted) ...
 ```
 
@@ -176,78 +179,50 @@ program printed them: open those with care.
 
 ---
 
-## 3. When an item reaches its time limit
+## 3. Time limits (nothing to answer)
 
-Every item has its own time limit (shown in [REFERENCE.md](REFERENCE.md), column **Limit**):
+C0F does not ask about time. Every item has its own fixed safety limit (shown in [REFERENCE.md](REFERENCE.md), column **Limit**); an item that reaches it is stopped, its
+partial output is kept and its status is `TIMEOUT`. The limit only protects against a hung command (for example a stuck network mount).
 
 | Limit | Items | Typical items |
 |---|---|---|
-| 10 s - 2 min | 129 | system info, network state, accounts, configuration |
-| 5 - 20 min | 53 | logs, package checks, container inspection |
-| 30 - 60 min | 31 | package verification, large log trees, Kubernetes |
-| 2 - 8 h | 14 | RAM image, filesystem timeline, e2image, container export |
+| 10 s - 2 min | most | system info, network state, accounts, configuration |
+| 5 - 20 min | many | logs, package checks, container inspection |
+| 30 - 60 min | some | package verification, large log trees, Kubernetes |
+| 2 - 8 h | few | RAM image, filesystem timeline, e2image, container filesystems and images (only if you answered Y) |
 
-In an **interactive** run C0F asks before it stops an item. The item keeps running while the question is shown
-(example values):
-
-```
-[C0F] D10-009 is still running after 30m00s (its time limit). Output so far: 0.8 MB.
-      Press Enter to stop it now (partial output is kept), or type minutes to wait longer (1-1440).
-      No answer within 2 minutes = stop.
-      Wait how many more minutes? 15
-[C0F] D10-009: waiting 15 more minutes (limit now 45m00s)
-```
-
-| You type | Result |
-|---|---|
-| a number 1-1440 | the limit is extended by that many minutes; you are asked again when the new limit is reached. The report notes `time limit extended by operator: +15 min` |
-| Enter | the item is stopped now; status `TIMEOUT`, the partial output is kept |
-| nothing for 2 minutes | same as Enter |
-| text or an invalid number | `[C0F] 'abc' is not a number of minutes (1-1440). Press Enter to stop, or type e.g. 15` and the question is repeated |
-
-Options:
-
-* `--timeout-factor N` multiplies every limit by N (1-100), for very large or slow servers. Example: `--timeout-factor 3`.
-* `--no-timeout-prompt` never asks: an item that reaches its limit is stopped and the partial output kept.
-* With `--yes` (unattended) C0F never asks; it behaves like `--no-timeout-prompt`.
+In the gym tests no item ever reached its limit. **Only the memory dump can take more than 30 minutes.** **Ctrl+C** stops C0F at any time and everything collected so far stays in the output folder.
 
 ---
 
 ## 4. Unattended run (no questions)
 
+Copy `c0f.conf.template` to `c0f.conf` (same folder as `c0f`), write the answers, then start:
+
 ```
-$ sudo ./c0f --yes --case IR-2026-0042 --incident "Case on XYZ123. Ltd" --collector "J. Analyst" --out /mnt/evidence
+$ sudo ./c0f --unattended
+$ sudo ./c0f --unattended /mnt/evidence/answers.conf
 ```
 
-`--yes` asks nothing: anything not given gets its default (case ID = date-time stamp, incident name = `C0F for Linux on <date time>`, collector name = `anonymous`). The warning screen is still printed (and written to the log), followed by
-`[C0F] --yes given: continuing.` Useful for remote execution (SSH, EDR live-response shell) and scheduled runs.
-Without a terminal and without `--yes` C0F cannot ask for YES and stops (see the table below).
+The file has one `key=value` line per question (`memdump=Y`, `incident_id=IR-2026-0042`, `incident_name=Case on XYZ123. Ltd`, `collector=J. Analyst`, `output_folder=/mnt/evidence`, `containers_images=N`, `db_forensic=N`).
+Databases are searched on every local file system and in any folder (running processes, `oratab`, configuration files, and files that only a database has). If one is still missed, name its folder: `db_folders=/data/folder;/other`. Not covered: network file systems and Oracle ASM disks. Oracle data files are listed with their size, not copied.
+A key that is missing takes its default. The warning screen is still printed (and written to the log), followed by `[C0F] --unattended: continuing without the confirmation question.`
+Useful for remote execution (SSH, EDR live-response shell) and scheduled runs. Without a terminal and without `--unattended` C0F cannot ask for YES and stops (see the table below).
+Database logins are never read from the file: a login is only typed in an interactive run.
 
 ---
 
-## 5. Common options
+## 5. Options (there are only a few)
 
-| Option | Effect |
+| Command | Effect |
 |---|---|
-| `--out DIR` | output folder (default: `<kit folder>/<HOSTNAME>`) |
-| `--case ID`, `--incident NAME`, `--collector NAME` | answers for the three case questions (`--examiner` = `--collector`); case ID: letters, digits `. _ -`, max 64 |
-| `--yes` | no questions (defaults for anything not given) |
-| `--password TEXT` / `--password-prompt` | own archive password instead of the short hostname |
-| `--no-ram` | no RAM image (saves RAM-size disk space and time) |
-| `--no-swap`, `--no-pcap`, `--no-timeline`, `--no-e2image`, `--no-container-export`, `--no-process-dumps`, `--no-db-binlogs`, `--no-db-wal`, `--no-db-data`, `--no-screenshot`, `--no-clipboard` | turn off one large or intrusive part (all are ON by default) |
-| `--pcap-seconds N` | packet capture length (default 60) |
-| `--since DAYS` | "recently changed" window for summaries (default 30) |
-| `--timeout-factor N`, `--no-timeout-prompt` | see [section 3](#3-when-an-item-reaches-its-time-limit) |
-| `--dry-run` | show what would be collected, collect nothing |
-| `--self-test` | verify the kit and test every kit tool on this server, then exit |
-| `--keep-work` | keep the unencrypted working folder after the archive is tested |
-| `--help`, `--version` | |
+| `sudo ./c0f` | start and answer the questions |
+| `sudo ./c0f --unattended [FILE]` | no questions; answers from `c0f.conf` or FILE |
+| `./c0f --verify` (or `--self-test`) | verify the kit and test every kit tool on this server, write `kit_verify_report.log` (host, IP, date, time), then exit |
+| `./c0f --help`, `./c0f --version` | |
 
-A light first pass when disk space or time is short:
-
-```
-$ sudo ./c0f --no-ram --no-swap --no-process-dumps --no-container-export --no-e2image --no-timeline
-```
+Expert settings (swap, packet capture and its length, timeline, e2image, database binlogs/WAL/data files, process dumps, screenshot, clipboard, the "recently changed" window, a time-limit factor,
+an extra kubeconfig, a working folder, keep the working folder, dry run) are keys in the answers file; see `c0f.conf.template`. They are not asked in an interactive run.
 
 ---
 
@@ -255,28 +230,25 @@ $ sudo ./c0f --no-ram --no-swap --no-process-dumps --no-container-export --no-e2
 
 Messages in the tables are copied from real runs of C0F 1.0.0. The "During collection" messages show the format; the item IDs there are examples.
 
-### Wrong command or option (nothing is collected)
+### Wrong command or answers (nothing is collected)
 
 | You run | C0F prints | Fix | Exit |
 |---|---|---|---|
-| `./c0f --fast` | `[C0F] unknown option: --fast (see --help)` | check the option name with `./c0f --help` | 2 |
-| `./c0f --pcap-seconds abc` | `[C0F] --pcap-seconds needs a number` | give seconds, e.g. `--pcap-seconds 30` | 2 |
-| `./c0f --since 30days` | `[C0F] --since needs a number of days` | e.g. `--since 30` | 2 |
-| `./c0f --timeout-factor 0` | `[C0F] --timeout-factor needs a whole number from 1 to 100` | e.g. `--timeout-factor 3` | 2 |
-| `./c0f --yes --case "my case!"` | `[C0F] ERROR --case may contain only letters, digits, dot, underscore and dash` | use a case ID such as `my-case` | 2 |
+| `./c0f --fast` | `[C0F] unknown option: --fast (see --help). Every choice is a question now; for no questions use --unattended.` | check `./c0f --help` | 2 |
+| `./c0f --unattended` without `c0f.conf` | `[C0F] ERROR: answers file not found: <kit>/c0f.conf` | copy `c0f.conf.template` to `c0f.conf` and edit it | 2 |
 | `./c0f` as a normal user, no sudo rights | `[C0F] WARNING: C0F is NOT running as root.` (explains what will be missing) | collection continues; for the full result log in as root or use sudo | 0/1 |
 | `./c0f` as a normal user with sudo | `[C0F] Not running as root: re-starting with sudo (/usr/bin/sudo).` then the sudo password prompt | type your sudo password | - |
-| no terminal (e.g. a remote command) and no `--yes` | `[C0F] No terminal to answer the question. For an unattended run use: --yes` then `[C0F] Aborted by operator before collection.` | use `--yes` | 2 |
+| no terminal (e.g. a remote command) and no `--unattended` | `[C0F] No terminal to answer questions: the defaults are used.` then, at the warning screen, `[C0F] No terminal to answer the question. For a run without questions use: --unattended` and `Aborted by operator before collection.` | use `--unattended` | 2 |
 | `YES` not typed at the warning screen | `[C0F] Aborted by operator before collection.` | run again and type `YES` | 2 |
 
 ### Output folder problems (nothing is collected)
 
 | Situation | C0F prints | Fix | Exit |
 |---|---|---|---|
-| read-only media or folder | `[C0F] ERROR cannot create output folder /mnt/ev (read-only media?). Use --out DIR` | `--out` to a writable disk or share | 2 |
-| folder exists but is not writable | `[C0F] ERROR output folder DIR is not writable. Use --out DIR` | same | 2 |
-| folder in RAM (tmpfs: `/tmp` on many systems, `/dev/shm`, `/run`) | `[C0F] ERROR output folder /ram/ev is in RAM (tmpfs): it would consume the server's memory. Use --out DIR on a disk or USB` | `--out` on a disk or USB | 2 |
-| another C0F run uses the same folder | `[C0F] ERROR another C0F run (pid 1) is using /evidence` | wait for it, or use another `--out` | 2 |
+| read-only media or folder | `[C0F] WARNING: cannot write to the output folder /mnt/ev ...` then a fallback folder is tried | give a writable disk or share as the output folder | 2 |
+| folder exists but is not writable | `[C0F] WARNING: cannot write to the output folder DIR ...` then C0F tries other places | continues in a fallback folder; the end notice shows where the result is; next time choose a writable disk | 0/1 |
+| folder in RAM (tmpfs: `/tmp` on many systems, `/dev/shm`, `/run`) | `[C0F] WARNING: output folder DIR is in RAM (tmpfs): the collection uses the server's memory. Choose an output folder on a disk or USB if you can.` | the run continues; prefer a disk or USB as the output folder | 0/1 |
+| another C0F run uses the same folder | `[C0F] ERROR another C0F run (pid 1) is using /evidence` | wait for it, or choose another output folder | 2 |
 
 ### Kit problems
 
@@ -284,7 +256,6 @@ Messages in the tables are copied from real runs of C0F 1.0.0. The "During colle
 |---|---|---|---|
 | a non-core kit program was changed or is missing | `[C0F] KIT INTEGRITY: QUESTIONABLE` + `bin/x86_64/lsns  MODIFIED  NOT_USED` + `[C0F] WARN 1 kit tool(s) not usable on this host: lsns (server programs will be used where they exist)` | the run continues without that program; affected results are marked in the report. Replace the kit with a verified copy for court-grade work | 0/1 |
 | a core file (`c0f.sh`, `lib/`, `busybox`, `minisign`, `sha256sum`, ...) was changed, or the signature is wrong | `[C0F] KIT INTEGRITY: COMPROMISED` + `[C0F] WARNING: KIT VERIFICATION FAILED - collection continues anyway (status COMPROMISED)` | the collection runs and the status is COMPROMISED in every report; verify the kit on another system | 0/1 |
-| same, with `--force-untrusted-kit "reason"` | same as above; the reason is recorded in the custody file | optional | 0/1 |
 | signed with another key | `release key : NOT the official C0F release key - this is not an official C0F release (private build or replaced kit)` | the kit is consistent, but not an official release: verify where it came from | - |
 | kit on a `noexec` mount, or unsupported CPU | `[C0F] ERROR: no kit BusyBox can run on this machine (supported: x86_64, aarch64, armv7).` | remount with exec, or copy the kit to an exec-allowed folder | 3 |
 
@@ -342,9 +313,9 @@ Measured runs of C0F 1.0.0:
 
 | Server | Options | Collection | Hash + archive + test | Total | Archive |
 |---|---|---|---|---|---|
-| minimal container (Debian 13) | `--no-ram --pcap-seconds 5` | 1.5 min | < 0.5 min | **2 min** | 1.1 MB |
-| VPS, 4 vCPU, 15 GB RAM, SSD, 2.6 million files, 14 running containers, X11 desktop | defaults except `--no-container-export` (RAM 16 GB, swap, process dumps, timeline, pcap, e2image) | ~40 min ¹ | ~65 min (31.5 GB) | **~1 h 45 min** | 3.9 GB |
-| same VPS | light: `--no-ram --no-swap --no-process-dumps --no-container-export --no-e2image --no-timeline` | 41 min | 11 min (7.3 GB) | **~52 min** | 1.1 GB |
+| minimal container (Debian 13) | answers: `memdump=N`, `pcap_seconds=5` | 1.5 min | < 0.5 min | **2 min** | 1.1 MB |
+| VPS, 4 vCPU, 15 GB RAM, SSD, 2.6 million files, 14 running containers, X11 desktop | defaults (containers answer N) (RAM 16 GB, swap, process dumps, timeline, pcap, e2image) | ~40 min ¹ | ~65 min (31.5 GB) | **~1 h 45 min** | 3.9 GB |
+| same VPS | light: answers `memdump=N` and `swap`, `process_dumps`, `e2image`, `timeline` = N (answers file) | 41 min | 11 min (7.3 GB) | **~52 min** | 1.1 GB |
 
 ¹ measured 72 min with a pre-release build in which two items were slow (package-ownership check stopped at its 30 min limit, clock-change search 9 min); both were fixed before 1.0.0, where they take about 4 min and 1.5 min.
 On this server most of the collection time goes to package verification, log and filesystem scans, not to the large optional items.
@@ -365,7 +336,7 @@ Rough estimates (full run with RAM image; output to a local SSD; "light" = the l
 | Small: 1-2 vCPU, 2-4 GB RAM | < 1 million files, no containers | 20-45 min | 15-30 min |
 | Medium: 4 vCPU, 8-16 GB RAM | 1-3 million files, some containers | 1-2 h | 40-60 min |
 | Large: 8-16 vCPU, 32-64 GB RAM | 3-10 million files, many containers | 2.5-5 h | 1-2.5 h |
-| Very large: 32+ vCPU, 128 GB+ RAM, big databases | > 10 million files | 5 h or more: plan with `--timeout-factor 3`, output to a fast external disk, or a light run first | 2 h or more |
+| Very large: 32+ vCPU, 128 GB+ RAM, big databases | > 10 million files | 5 h or more: plan with `timeout_factor=3` in the answers file, output to a fast external disk, or a light run first | 2 h or more |
 
 The archive step dominates on big servers: roughly 4 min/GB with 2 vCPU, 2 min/GB with 4, 1 min/GB with 8 and
 0.6 min/GB with 16 vCPU (collected data before compression; a RAM image counts with its full size).

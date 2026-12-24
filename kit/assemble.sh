@@ -27,6 +27,8 @@ for A in x86_64 aarch64 armv7; do
   # musl utmp API is a stub and its struct utmp differs from glibc: these return empty/wrong data on real
   # Linux login files (verified 2026-11-17). Login records are parsed by c0f-logins instead.
   rm -f $B/last $B/utmpdump $B/who $B/w
+  # not needed by C0F and able to destroy data: never shipped (owner decision 2026-12-23)
+  rm -f $B/shred $B/wipefs
   find $B -type f -exec chmod 755 {} +
   echo "$A files=$(find $B -type f | wc -l) bytes=$(du -sb $B | cut -f1)" >> $LOG
 done

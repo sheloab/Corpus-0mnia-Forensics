@@ -71,7 +71,7 @@ ref: draft-36.2
 [D14-002] FUNC kit 7200
 cmd: db_logs
 out: db-logs
-purpose: Locate and copy database logs from their configs: MySQL error/general/slow/audit logs and binary logs, PostgreSQL log_directory and pgAudit, Redis log, MongoDB log/audit, Elasticsearch logs; record whether general/audit logging was ON.
+purpose: Locate and copy database logs from their configs: MySQL error/general/slow/audit logs and binary logs, PostgreSQL log_directory and pgAudit, Redis log, MongoDB log/audit, Oracle alert, listener and audit logs (any folder), Elasticsearch logs; record whether general/audit logging was ON.
 expect: db-logs/<engine>/... copies and logging-settings.txt.
 empty: EMPTY without databases.
 value: Logins, failed logins, queries (when logged), data changes in binlogs/WAL.
@@ -159,3 +159,25 @@ empty: EMPTY when none exist.
 value: Mail forwarding or piping to programs set by an attacker.
 sensitive: yes
 ref: draft-13.7
+
+[D14-007] FUNC kit 14400
+cmd: db_forensic_files
+out: db-forensic
+opt: DBFORENSIC
+purpose: Database forensic files: MySQL/MariaDB redo/undo logs, temporary tablespace, system tablespace and data folder; PostgreSQL data folder; SQL Server data, transaction log (.ldf), tempdb and audit files; Oracle redo and archive logs, control and parameter files; MongoDB journal; database backups and dumps. Only when you answer Y to the database question.
+expect: db-forensic/<path>/ copies.
+empty: EMPTY without databases; skipped when the answer is N.
+value: History of changes and deleted data that the live database no longer shows.
+sensitive: yes
+ref: draft-36.2; draft-36.4
+
+[D14-008] FUNC kit 600
+cmd: db_live_queries
+out: db-live
+opt: DBFORENSIC
+purpose: Read-only live queries with the login typed at the start: sessions (processlist, pg_stat_activity), accounts and privileges without password hashes, settings, triggers and scheduled events. No table contents. Only when you answer Y and give a login.
+expect: db-live/mysql-live.txt, postgres-live.txt.
+empty: Skipped when no login was given.
+value: Who is connected and from where, which accounts exist and what they may do.
+sensitive: yes
+ref: draft-36.2

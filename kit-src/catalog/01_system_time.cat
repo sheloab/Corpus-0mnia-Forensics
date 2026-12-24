@@ -6,7 +6,7 @@ out: clock-now.txt
 purpose: Server clock at collection start in UTC and local time, with nanoseconds.
 expect: Four lines: utc=, local= with offset and zone name, epoch_ns=, tz_env=.
 empty: Never empty; empty means the kit date tool failed.
-value: Reference point to compare with the examiner's trusted clock (offset of the server clock).
+value: Reference point of the server clock at collection time (compare with the other time evidence).
 ref: RFC3227; NIST800-86; draft-18
 
 [D02-002] CMD kit 10
@@ -235,3 +235,13 @@ expect: uid=0, full capability set, same mount namespace as PID 1 when run on th
 empty: Never empty.
 value: Proves the collection ran with full privileges in the host namespaces (or explains gaps).
 ref: draft-14.14
+
+[D02-012] FUNC kit 600
+cmd: time_thirdparty
+out: time-sync-products
+purpose: Time synchronisation by ANY product, not only chrony/ntpd/timesyncd: units, processes, packages, cron jobs, hypervisor time sync (VMware tools, Hyper-V, KVM guest), clock source and PTP devices; copies the configuration and log files of those products.
+expect: time-sync-products/<report> plus files/ with the configuration and logs found.
+empty: EMPTY when no time-sync software of any kind is found.
+value: A server owner who runs a third-party NTP/PTP product keeps its settings and logs in places the standard checks never look; time changes then show in these files and in the system logs.
+sensitive: no
+ref: draft-18

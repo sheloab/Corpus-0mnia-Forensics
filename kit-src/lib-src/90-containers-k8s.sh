@@ -140,16 +140,6 @@ lxc_nspawn_collect() {
   has machinectl && { srv machinectl list --all --no-pager > "$ITEM_OUT/machinectl.txt" 2>&1; srv machinectl list-images --no-pager >> "$ITEM_OUT/machinectl.txt" 2>&1; }
   rm_empty "$ITEM_OUT"; return 0
 }
-container_exports() {
-  docker_pick > /dev/null 2>&1 || return 12
-  n=0
-  for c in $(dk ps -a -q --no-trunc 2>/dev/null); do
-    nm=$(dk inspect --format '{{.Name}}' "$c" | tr -d '/'); sz=$(dk inspect --size --format '{{.SizeRootFs}}' "$c" 2>/dev/null)
-    space_left_ok "$(( ${sz:-0} / 1024 ))" || { sub SKIPPED NO_SPACE "$nm"; continue; }
-    if dk export -o "$ITEM_OUT/$(safe "$nm")_$(printf '%s' "$c" | cut -c1-12).tar" "$c" 2>>"$ITEM_OUT/export-errors.log"; then sub OK - "$nm"; n=$((n+1)); else sub FAILED EXIT_NONZERO "$nm"; fi
-  done
-  [ $n = 0 ] && return 10; return 0
-}
 k8s_detect() {
   echo "== flavour markers"
   for p in /etc/kubernetes /var/lib/kubelet /etc/rancher/k3s /var/lib/rancher/k3s /etc/rancher/rke2 /var/lib/rancher/rke2 /var/snap/microk8s /etc/kubernetes/manifests; do [ -e "$p" ] && echo "present: $p"; done
@@ -187,4 +177,57 @@ k8s_cluster_collect() {
     done
   done
   return 0
+}
+
+# ---- Linux 1.0.4: used by the container question and the optional (large) items -----------------------
+docker_present() { [ -S /var/run/docker.sock ] || [ -S /run/docker.sock ] || [ -d /var/lib/docker ] || has podman || [ -d /var/lib/containers ] || has docker; }
+# Container engine for the Y-answer items: the Docker daemon if it answers, else Podman (server program, root storage).
+ctr_engine() {
+  if docker_pick > /dev/null 2>&1; then CTR=dk; return 0; fi
+  if has podman; then CTR=podman; return 0; fi
+  return 1
+}
+ctr() { if [ "$CTR" = dk ]; then dk "$@"; else srv podman "$@"; fi; }
+container_images_save() {
+  ctr_engine || return 12
+  n=0
+  for i in $(ctr images -a -q --no-trunc 2>/dev/null | sort -u); do
+    b=$(safe "${i#sha256:}" | cut -c1-20); sz=$(ctr image inspect --format '{{.Size}}' "$i" 2>/dev/null)
+    space_left_ok "$(( ${sz:-0} / 1024 ))" || { sub SKIPPED NO_SPACE "image $b"; continue; }
+    if ctr save -o "$ITEM_OUT/$b.tar" "$i" 2>>"$ITEM_OUT/save-errors.log"; then sub OK - "image $b"; n=$((n+1)); else sub FAILED EXIT_NONZERO "image $b"; fi
+  done
+  [ $n = 0 ] && return 10; return 0
+}
+container_exports() {
+  ctr_engine || return 12
+  n=0
+  for c in $(ctr ps -a -q --no-trunc 2>/dev/null); do
+    nm=$(ctr inspect --format '{{.Name}}' "$c" 2>/dev/null | tr -d '/'); [ -n "$nm" ] || nm=$(printf '%s' "$c" | cut -c1-12)
+    sz=$(ctr inspect --size --format '{{.SizeRootFs}}' "$c" 2>/dev/null)
+    space_left_ok "$(( ${sz:-0} / 1024 ))" || { sub SKIPPED NO_SPACE "$nm"; continue; }
+    if ctr export -o "$ITEM_OUT/$(safe "$nm")_$(printf '%s' "$c" | cut -c1-12).tar" "$c" 2>>"$ITEM_OUT/export-errors.log"; then sub OK - "$nm"; n=$((n+1)); else sub FAILED EXIT_NONZERO "$nm"; fi
+  done
+  [ $n = 0 ] && return 10; return 0
+}
+# Volume and bind-mount data of containers, plus the folders kubelet and the engines keep on the host.
+container_volumes_copy() {
+  : > "$C0F_TMP/volpaths"
+  if ctr_engine; then
+    { for v in $(ctr volume ls -q 2>/dev/null); do ctr volume inspect --format '{{.Mountpoint}}' "$v" 2>/dev/null; done
+      for c in $(ctr ps -a -q 2>/dev/null); do ctr inspect --format '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$c" 2>/dev/null; done
+    } >> "$C0F_TMP/volpaths"
+  fi
+  for d in /var/lib/containers/storage/volumes/* /var/lib/docker/volumes/* /home/*/.local/share/containers/storage/volumes/* /var/lib/kubelet/pods/*/volumes/kubernetes.io~empty-dir/* /var/lib/kubelet/pods/*/volumes/kubernetes.io~local-volume/* /var/lib/rancher/k3s/storage/*; do
+    [ -d "$d" ] && { [ -d "$d/_data" ] && echo "$d/_data" || echo "$d"; }
+  done >> "$C0F_TMP/volpaths"
+  sort -u "$C0F_TMP/volpaths" -o "$C0F_TMP/volpaths"
+  [ -s "$C0F_TMP/volpaths" ] || return 12
+  n=0
+  while read -r p; do
+    [ -n "$p" ] && [ -d "$p" ] || continue
+    case "$p" in /|/proc*|/sys*|/dev*|/run*|/var/run*|/usr*|/bin*|/sbin*|/lib*|/boot*|/etc|/etc/*) continue;; esac
+    k=$(du -sk "$p" 2>/dev/null | awk '{print $1}'); space_left_ok "${k:-0}" || { sub SKIPPED NO_SPACE "$p"; continue; }
+    cpo "$ITEM_OUT/$(safe "$p")" -R "$p"; sub OK - "$p"; n=$((n+1))
+  done < "$C0F_TMP/volpaths"
+  rm_empty "$ITEM_OUT"; [ $n = 0 ] && return 10; return 0
 }

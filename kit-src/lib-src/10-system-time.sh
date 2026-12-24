@@ -66,3 +66,33 @@ os_install_time() {
   echo "== /etc/ssh host key times (generated at install)"; ls -la --time-style=full-iso /etc/ssh/ssh_host_*key 2>/dev/null
   return 0
 }
+
+# D02-012: time synchronisation by ANY product (not only chrony/ntpd/timesyncd): the server owner may run a third-party NTP/PTP agent
+time_thirdparty() {
+  pat='ntp|chrony|timesync|ptp4l|phc2sys|openntpd|ntpsec|sntp|htpdate|rdate|tlsdate|meinberg|symmetricom|spectracom|gpsd|time-sync|timeserver|timed|clockd|vmware-tools|vmtoolsd|open-vm-tools|hv_utils|qemu-guest-agent|ptpd|linuxptp|oscillator'
+  echo "== search pattern: $pat"; echo
+  echo "== systemd units (installed and loaded)"
+  has systemctl && { srv systemctl list-unit-files --no-pager 2>/dev/null | grep -aiE "$pat"; srv systemctl list-units --all --no-pager 2>/dev/null | grep -aiE "$pat"; srv systemctl list-timers --all --no-pager 2>/dev/null | grep -aiE "$pat"; }
+  echo; echo "== running processes"
+  ps -eo pid,user,args -ww 2>/dev/null | grep -aiE "$pat" | grep -av ' grep '
+  echo; echo "== installed packages"
+  has dpkg-query && srv dpkg-query -W -f '${Package} ${Version}\n' 2>/dev/null | grep -aiE "$pat"
+  has rpm && srv rpm -qa 2>/dev/null | grep -aiE "$pat"
+  has apk && srv apk info -v 2>/dev/null | grep -aiE "$pat"
+  echo; echo "== cron / timers / init scripts that set the clock"
+  grep -aHiE 'ntpdate|rdate|sntp|chronyc|hwclock|timedatectl|htpdate|ptp|sntp' /etc/crontab /etc/cron.d/* /etc/cron.hourly/* /etc/cron.daily/* /var/spool/cron/* /var/spool/cron/crontabs/* /etc/rc.local /etc/init.d/* 2>/dev/null | head -n 300
+  echo; echo "== kernel clock source and hypervisor time sync"
+  echo "clocksource: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null) (available: $(cat /sys/devices/system/clocksource/clocksource0/available_clocksource 2>/dev/null))"
+  ls -l /dev/ptp* /dev/rtc* 2>/dev/null
+  has vmware-toolbox-cmd && srv vmware-toolbox-cmd timesync status 2>&1
+  has timedatectl && srv timedatectl show-timesync --all 2>&1 | head -n 40
+  has timedatectl && srv timedatectl timesync-status 2>&1 | head -n 40
+  has adjtimex && srv adjtimex -p 2>&1 | head -n 20
+  # configuration and log files of any such product
+  { find /etc /usr/local/etc /opt /var/lib /var/log /var/db -maxdepth 4 -xdev -type f \( -iname '*ntp*' -o -iname '*chrony*' -o -iname '*ptp*' -o -iname '*timesync*' -o -iname '*meinberg*' -o -iname '*gpsd*' -o -iname '*tlsdate*' -o -iname '*htpdate*' -o -iname '*openntpd*' -o -iname 'timesyncd*' \) 2>/dev/null
+    for u in $(srv systemctl list-unit-files --no-pager 2>/dev/null | grep -aiE "$pat" | awk '{print $1}'); do ls /etc/systemd/system/"$u" /etc/systemd/system/"$u".d/* /usr/lib/systemd/system/"$u" /lib/systemd/system/"$u" 2>/dev/null; done
+  } | sort -u | head -n 800 > "$C0F_TMP/timefiles"
+  echo; echo "== configuration and log files found: $(wc -l < "$C0F_TMP/timefiles") (copied to files/)"; cat "$C0F_TMP/timefiles"
+  if [ -s "$C0F_TMP/timefiles" ]; then mk "$ITEM_OUT/files"; c0f-copy -M "$ITEM_META" -o "$ITEM_OUT/files" -e "$C0F_EXCL" -L "$C0F_TMP/timefiles" 2>>"$C0F_TMP/copy-stderr.log"; fi
+  return 0
+}

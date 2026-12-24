@@ -88,7 +88,7 @@ write_custody_files() {
     echo
     echo "Kit: $KIT  signature $KIT_SIG  SHA256SUMS sha256 $KIT_SUMS_SHA  public key $KIT_PUBKEY"
     awk -F, 'NR>1 && $2!="OK"{print "  kit file "$1": "$2" -> "$5}' "$C/kit-integrity.csv"
-    [ -n "$OPT_FORCE" ] && echo "  --force-untrusted-kit used, reason: $OPT_FORCE"
+    [ -n "$OPT_FORCE" ] && echo "  kit check failed, collection continued by design: $OPT_FORCE"
     echo "Programs from the server used (UNTRUSTED_TOOL): $(awk -F, 'NR>1 && $2=="server"' "$C/tools-used.csv" | wc -l) (see tools-used.csv)"
     echo "Details: manifest.csv (every file), failures.csv, not-collected.csv, tools-used.csv, items.tsv, collector.log"
   } > "$C/report.txt"
@@ -102,7 +102,6 @@ write_custody_files() {
     echo "Incident name         : $INCIDENT"
     echo "Collector name        : $EXAMINER"
     echo "Run as               : $C0F_EUSER (uid $C0F_EUID), invoked by $C0F_INVOKER"
-    echo "Collector notes      : start: ${NOTE_START:--} | end: ${NOTE_END:--}"
     echo
     echo "HOST"
     echo "  hostname (short/raw): $HOST / $HOST_RAW ${HOST_NOTE:+($HOST_NOTE)}"
@@ -114,8 +113,7 @@ write_custody_files() {
     echo "TIME"
     echo "  start UTC / local   : $RUN_START_UTC / $RUN_START_LOCAL"
     echo "  end   UTC / local   : $RUN_END_UTC / $RUN_END_LOCAL"
-    echo "  trusted clock start : ${TRUSTED_START:-not given} (server UTC at entry: ${TRUSTED_START_SERVER:--})"
-    echo "  trusted clock end   : ${TRUSTED_END:-not given} (server UTC at entry: ${TRUSTED_END_SERVER:--})"
+    echo "  time evidence       : collected from the system (D02: time zone, NTP/chrony/third-party time sync, time-change log entries)"
     echo "  time zone           : $(date +%Z%z) TZ=$(cat /etc/timezone 2>/dev/null || readlink /etc/localtime)"
     echo
     echo "TOOLKIT"

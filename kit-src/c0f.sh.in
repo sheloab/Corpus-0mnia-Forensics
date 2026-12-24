@@ -31,76 +31,82 @@ usage() {
 cat <<'USAGE'
 Corpus-0mnia Forensics (C0F) - Linux live-response evidence collector
 
-Usage: sudo ./c0f [options]
+Usage:
+  sudo ./c0f                      start it and answer the questions (Enter takes the default shown)
+  sudo ./c0f --unattended         no questions: the answers are read from c0f.conf in the kit folder
+  sudo ./c0f --unattended FILE    the same with your own answers file (template: c0f.conf.template)
 
-Collection control
-  --out DIR                 output folder (default: <kit folder>/<HOSTNAME>)
-  --work DIR                working folder (default: inside the output folder)
-  --case ID                 case ID: letters, digits, . _ - only, max 64 (default: date-time stamp)
-  --incident NAME           incident / case name, free text, max 120 (default: "C0F for Linux on <date-time>")
-  --collector NAME          collector name, free text, max 64 (default: anonymous); --examiner is the same
-  --yes                     do not ask questions (anything not given gets its default)
-  --since DAYS              "recently changed" window for summaries (default 30)
-  --password TEXT           archive password (default: short hostname)
-  --password-prompt         ask for the archive password
-  --pcap-seconds N          packet capture length (default 60)
-  --kubeconfig FILE         extra kubeconfig for cluster-level Kubernetes collection
-
-Turn off large or intrusive parts (all ON by default)
-  --no-ram  --no-swap  --no-pcap  --no-timeline  --no-e2image  --no-container-export
-  --no-db-binlogs  --no-db-wal  --no-db-data  --no-process-dumps  --no-screenshot  --no-clipboard
-
+Verify the kit only (nothing is collected)
+  --verify | --self-test          check the signature and every file of the kit, test the kit tools,
+                                  write kit_verify_report.log (host, IP, date, time), then exit
 Other
-  --dry-run                 show what would be collected, collect nothing
-  --self-test               verify the kit and test every kit tool on this host, then exit
-  --force-untrusted-kit "REASON"   accepted for compatibility (a failed kit check never stops the run; status COMPROMISED)
-  --keep-work               keep the working folder after the archive is verified
-  --timeout-factor N        multiply every item time limit by N (1-100; e.g. 3 for very large or slow servers)
-  --no-timeout-prompt       never ask when an item reaches its time limit (stop it, keep partial output)
-  --no-banner               do not print the banner
   --version, --help
 USAGE
 }
 
 OPT_YES=0; OPT_OUT=""; OPT_WORK=""; OPT_CASE=""; OPT_EXAMINER=""; OPT_INCIDENT=""; OPT_SINCE=30; OPT_PW=""; OPT_PWPROMPT=0
-OPT_PCAPSEC=60; OPT_KUBECONFIG=""; OPT_DRY=0; OPT_SELFTEST=0; OPT_FORCE=""; OPT_KEEP=0; OPT_NOBANNER=0; OPT_TFACTOR=1; OPT_TPROMPT=1
-C0F_OPT_RAM=1; C0F_OPT_SWAP=1; C0F_OPT_PCAP=1; C0F_OPT_TIMELINE=1; C0F_OPT_E2IMAGE=1; C0F_OPT_CEXPORT=1
-C0F_OPT_DBBINLOG=1; C0F_OPT_DBWAL=1; C0F_OPT_DBDATA=1; C0F_OPT_PDUMP=1; C0F_OPT_SCREENSHOT=1; C0F_OPT_CLIPBOARD=1
+OPT_PCAPSEC=60; OPT_KUBECONFIG=""; OPT_DRY=0; OPT_SELFTEST=0; OPT_FORCE=""; OPT_KEEP=0; OPT_NOBANNER=0; OPT_TFACTOR=1; OPT_TPROMPT=0
+OPT_UNATT=0; OPT_CONF=""
+C0F_OPT_RAM=1; C0F_OPT_SWAP=1; C0F_OPT_PCAP=1; C0F_OPT_TIMELINE=1; C0F_OPT_E2IMAGE=1; C0F_OPT_CEXPORT=0
+C0F_OPT_DBBINLOG=1; C0F_OPT_DBWAL=1; C0F_OPT_DBDATA=1; C0F_OPT_PDUMP=1; C0F_OPT_SCREENSHOT=1; C0F_OPT_CLIPBOARD=1; C0F_OPT_DBFORENSIC=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) ARCH=$2; shift;;
-    --yes) OPT_YES=1;;
-    --out) OPT_OUT=$2; shift;;
-    --work) OPT_WORK=$2; shift;;
-    --case) OPT_CASE=$2; shift;;
-    --examiner|--collector) OPT_EXAMINER=$2; shift;;
-    --incident) OPT_INCIDENT=$2; shift;;
-    --since) OPT_SINCE=$2; shift;;
-    --password) OPT_PW=$2; shift;;
-    --password-prompt) OPT_PWPROMPT=1;;
-    --pcap-seconds) OPT_PCAPSEC=$2; shift;;
-    --kubeconfig) OPT_KUBECONFIG=$2; shift;;
-    --no-ram) C0F_OPT_RAM=0;; --no-swap) C0F_OPT_SWAP=0;; --no-pcap) C0F_OPT_PCAP=0;;
-    --no-timeline) C0F_OPT_TIMELINE=0;; --no-e2image) C0F_OPT_E2IMAGE=0;; --no-container-export) C0F_OPT_CEXPORT=0;;
-    --no-db-binlogs) C0F_OPT_DBBINLOG=0;; --no-db-wal) C0F_OPT_DBWAL=0;; --no-db-data) C0F_OPT_DBDATA=0;;
-    --no-process-dumps) C0F_OPT_PDUMP=0;; --no-screenshot) C0F_OPT_SCREENSHOT=0;; --no-clipboard) C0F_OPT_CLIPBOARD=0;;
-    --dry-run) OPT_DRY=1;;
-    --self-test) OPT_SELFTEST=1;;
-    --force-untrusted-kit) OPT_FORCE=$2; shift;;
-    --keep-work) OPT_KEEP=1;;
-    --timeout-factor) OPT_TFACTOR=$2; shift;;
-    --no-timeout-prompt) OPT_TPROMPT=0;;
-    --no-banner) OPT_NOBANNER=1;;
+    --unattended) OPT_UNATT=1; case "${2:-}" in ''|--*) ;; *) OPT_CONF=$2; shift;; esac;;
+    --verify|--self-test) OPT_SELFTEST=1;;
     --version) echo "C0F $C0F_VERSION"; exit 0;;
     -h|--help) usage; exit 0;;
-    *) echo "[C0F] unknown option: $1 (see --help)" >&2; exit 2;;
+    *) echo "[C0F] unknown option: $1 (see --help). Every choice is a question now; for no questions use --unattended." >&2; exit 2;;
   esac
   shift
 done
-case "$OPT_SINCE" in ''|*[!0-9]*) echo "[C0F] --since needs a number of days" >&2; exit 2;; esac
-case "$OPT_PCAPSEC" in ''|*[!0-9]*) echo "[C0F] --pcap-seconds needs a number" >&2; exit 2;; esac
-case "$OPT_TFACTOR" in ''|*[!0-9]*) echo "[C0F] --timeout-factor needs a whole number from 1 to 100" >&2; exit 2;; esac
-{ [ "$OPT_TFACTOR" -ge 1 ] && [ "$OPT_TFACTOR" -le 100 ]; } || { echo "[C0F] --timeout-factor needs a whole number from 1 to 100" >&2; exit 2; }
+OPT_YES=$OPT_UNATT
+# answers file for --unattended: key=value per line ('#' starts a comment). Unknown keys are reported and ignored.
+yes_val() { case "$1" in [Yy]|[Yy][Ee][Ss]|1|[Oo][Nn]|[Tt][Rr][Uu][Ee]) return 0;; esac; return 1; }
+no_val() { case "$1" in [Nn]|[Nn][Oo]|0|[Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]) return 0;; esac; return 1; }
+# yn VAR_ON_VALUE... : yn KEY VAR ON OFF -> sets VAR to ON for a yes value, OFF for a no value; anything else keeps the default and says so
+yn() { if yes_val "$_v"; then eval "$2=$3"; elif no_val "$_v"; then eval "$2=$4"; else echo "[C0F] conf: $1 needs Y or N (got '$_v'): the default is kept" >&2; fi; }
+num_val() { case "$1" in ''|*[!0-9]*) return 1;; esac; return 0; }
+read_conf() {
+  [ -n "$OPT_CONF" ] || OPT_CONF="$KIT/c0f.conf"
+  [ -f "$OPT_CONF" ] || { echo "[C0F] ERROR: answers file not found: $OPT_CONF" >&2; echo "       Copy c0f.conf.template to c0f.conf, edit the answers, then run: sudo ./c0f --unattended" >&2; exit 2; }
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in [[:space:]]*'#'*|'#'*) continue;; esac; case "$_l" in *=*) ;; *) continue;; esac
+    _l=$(printf '%s' "$_l" | "$BB" tr -d '\r'); _k=${_l%%=*}; _v=${_l#*=}
+    _k=${_k#"${_k%%[![:space:]]*}"}; _k=${_k%"${_k##*[![:space:]]}"}; _v=${_v#"${_v%%[![:space:]]*}"}; _v=${_v%"${_v##*[![:space:]]}"}
+    case "$_k" in
+      memdump) yn memdump C0F_OPT_RAM 1 0;;
+      incident_id) OPT_CASE=$_v;;
+      incident_name) OPT_INCIDENT=$_v;;
+      collector) OPT_EXAMINER=$_v;;
+      output_folder) case "$_v" in ''|default) ;; *) OPT_OUT=$_v;; esac;;
+      containers_images) yn containers_images C0F_OPT_CEXPORT 1 0;;
+      db_forensic) yn db_forensic C0F_OPT_DBFORENSIC 1 0;;
+      db_folders) C0F_DBDIRS=$_v; export C0F_DBDIRS;;
+      swap) yn swap C0F_OPT_SWAP 1 0;;
+      pcap) yn pcap C0F_OPT_PCAP 1 0;;
+      timeline) yn timeline C0F_OPT_TIMELINE 1 0;;
+      e2image) yn e2image C0F_OPT_E2IMAGE 1 0;;
+      db_binlogs) yn db_binlogs C0F_OPT_DBBINLOG 1 0;;
+      db_wal) yn db_wal C0F_OPT_DBWAL 1 0;;
+      db_data) yn db_data C0F_OPT_DBDATA 1 0;;
+      process_dumps) yn process_dumps C0F_OPT_PDUMP 1 0;;
+      screenshot) yn screenshot C0F_OPT_SCREENSHOT 1 0;;
+      clipboard) yn clipboard C0F_OPT_CLIPBOARD 1 0;;
+      keep_work) yn keep_work OPT_KEEP 1 0;;
+      dry_run) yn dry_run OPT_DRY 1 0;;
+      banner) yn banner OPT_NOBANNER 0 1;;
+      pcap_seconds) num_val "$_v" && OPT_PCAPSEC=$_v || echo "[C0F] conf: pcap_seconds needs a number" >&2;;
+      since_days) num_val "$_v" && OPT_SINCE=$_v || echo "[C0F] conf: since_days needs a number" >&2;;
+      timeout_factor) if num_val "$_v" && [ "$_v" -ge 1 ] && [ "$_v" -le 100 ]; then OPT_TFACTOR=$_v; else echo "[C0F] conf: timeout_factor needs 1-100" >&2; fi;;
+      kubeconfig) OPT_KUBECONFIG=$_v;;
+      archive|max_file_mb) ;;   # Windows-only keys: the same answers file works on both
+      work_folder) OPT_WORK=$_v;;
+      '') ;;
+      *) echo "[C0F] conf: unknown key '$_k' ignored" >&2;;
+    esac
+  done < "$OPT_CONF"
+}
 
 # Architecture: given by the launcher, otherwise try each kit BusyBox (never trust uname alone).
 if [ -z "$ARCH" ]; then
@@ -141,8 +147,9 @@ C0F_WARNINGS=0; C0F_LOG=""
 # ------------------------------------------------------------------------------------------------
 # 1. Root
 # ------------------------------------------------------------------------------------------------
+[ "$OPT_UNATT" = 1 ] && read_conf
 C0F_INVOKER="${SUDO_USER:-$(id -un 2>/dev/null)}"
-if [ "$(id -u 2>/dev/null)" != 0 ] && [ "$OPT_DRY" = 0 ]; then
+if [ "$(id -u 2>/dev/null)" != 0 ] && [ "$OPT_DRY" = 0 ] && [ "$OPT_SELFTEST" = 0 ]; then
   for s in /usr/bin/sudo /bin/sudo /usr/local/bin/sudo /usr/sbin/sudo; do
     if [ -x "$s" ]; then
       echo "[C0F] Not running as root: trying sudo ($s)."
@@ -154,7 +161,7 @@ if [ "$(id -u 2>/dev/null)" != 0 ] && [ "$OPT_DRY" = 0 ]; then
 fi
 C0F_EUSER=$(id -un 2>/dev/null); C0F_EUID=$(id -u 2>/dev/null)
 NONROOT_WARN=0
-if [ "$C0F_EUID" != 0 ]; then
+if [ "$C0F_EUID" != 0 ] && [ "$OPT_SELFTEST" = 0 ]; then
   NONROOT_WARN=1
   echo "[C0F] WARNING: C0F is NOT running as root."
   echo "       For full capabilities C0F needs root: some data (other users' files, process memory, RAM image, logs, kernel and"
@@ -263,9 +270,12 @@ if [ -n "$KIT_BAD_CORE" ]; then
   # evidence first: a failed kit check is shown, logged and written into the report, but never stops the collection
   [ -n "$OPT_FORCE" ] || OPT_FORCE="automatic: the kit check failed, collection continues by design (evidence first)"
   echo
-  echo "[C0F] WARNING: KIT VERIFICATION FAILED - collection continues anyway (status COMPROMISED)"
-  echo "       core problem: ${KIT_BAD_CORE# }"
-  echo "       Verify the kit on another system (docs/VERIFY.md) before you rely on this result."
+  echo "[C0F] WARNING: THE KIT CHECK FAILED (status COMPROMISED)"
+  echo "       problem: ${KIT_BAD_CORE# }"
+  echo "       The integrity of the C0F tools may be compromised, changed or tampered with. This can affect the integrity of the"
+  echo "       data collected with them. Download the kit again from the official C0F repository and verify it (docs/VERIFY.md):"
+  echo "       https://github.com/sheloab/Corpus-0mnia-Forensics/releases"
+  echo "       C0F continues anyway: evidence first. The report records this status."
   warn "kit core verification failed (${KIT_BAD_CORE# }) - collection continued: $OPT_FORCE"
 fi
 [ "$OTHER_MISSING" = 1 ] && say "Note: files for other architectures are missing (not used on this host)."
@@ -343,23 +353,131 @@ OUTDIR=${OPT_OUT:-$KIT/$HOST}
 if [ "$OPT_SELFTEST" = 1 ]; then
   st="${TMPDIR:-/tmp}/c0f-selftest-$$.csv"; selftest_tools "$st"
   "$BB" awk -F, 'NR>1{printf "  %-22s %-18s %s\n",$1,$4,$5}' "$st"
-  echo "[C0F] self-test written to $st (kit integrity: $KIT_INTEGRITY)"; exit 0
+  verify_report() {
+    echo "C0F $C0F_VERSION - kit verification report"
+    echo "hostname      : $HOST_RAW"
+    echo "ip address    : $HOST_IP"
+    echo "date and time : $(date '+%Y-%m-%d %H:%M:%S %z')   ($(utc) UTC)"
+    echo "os            : $OS_NAME, kernel $(uname -r 2>/dev/null), arch $ARCH"
+    echo "user          : $C0F_EUSER (invoked by $C0F_INVOKER)"
+    echo "kit folder    : $KIT"
+    echo
+    echo "KIT INTEGRITY : $KIT_INTEGRITY"
+    echo "signature     : $KIT_SIG"
+    echo "public key    : ${KIT_PUBKEY:-none}"
+    if [ "$KIT_PUBKEY" = "$C0F_OFFICIAL_PUBKEY" ]; then echo "release key   : official C0F release key"; else echo "release key   : NOT the official C0F release key (private build or replaced kit)"; fi
+    echo "SHA256SUMS    : ${KIT_SUMS_SHA:-none}"
+    [ -n "$KIT_BAD_CORE" ] && echo "core problem  : ${KIT_BAD_CORE# }"
+    echo
+    echo "files that are not OK (path, status, action):"
+    printf '%s' "$KIT_ROWS" | "$BB" awk -F, '$2!="OK"{printf "  %-44s %-9s %s\n",$1,$2,$5; n++} END{if(!n) print "  none: every listed file matches its SHA-256"}'
+    echo
+    echo "kit tool self-test on this host (tool, result, detail):"
+    "$BB" awk -F, 'NR>1{printf "  %-22s %-18s %s\n",$1,$4,$5}' "$st"
+    echo
+    if [ "$KIT_INTEGRITY" = VERIFIED ]; then echo "RESULT: the kit is VERIFIED."; else echo "RESULT: the kit is $KIT_INTEGRITY. The integrity of the tools may be compromised, changed or tampered with. Download the kit again from the official C0F repository and verify it."; fi
+  }
+  vr_done=""
+  for d in "$KIT" "$PWD" /tmp; do
+    if verify_report > "$d/kit_verify_report.log" 2>/dev/null; then vr_done="$d/kit_verify_report.log"; chmod 600 "$vr_done" 2>/dev/null; break; fi
+  done
+  if [ -n "$vr_done" ]; then echo "[C0F] kit verification report written to $vr_done (kit integrity: $KIT_INTEGRITY)"
+  else echo "[C0F] could not write kit_verify_report.log; the report follows:"; verify_report; fi
+  rm -f "$st"; exit 0
 fi
 
-if [ "$OPT_YES" = 0 ] && [ "$OPT_DRY" = 0 ]; then
-  ask "Save output to [$OUTDIR]: " "$OUTDIR"; OUTDIR=$REPLY
+# ------------------------------------------------------------------------------------------------
+# 5b. Questions (the kit check above already ran). Enter after every answer; Enter alone = the default shown.
+#     With --unattended nothing is asked: the answers file was read at the start.
+# ------------------------------------------------------------------------------------------------
+_stamp=$(date '+%Y%m%d-%H%M%S'); _stampr=$(date '+%Y-%m-%d %H:%M:%S')
+clean_text() { printf '%s' "$1" | "$BB" tr -d '\000-\037\177' | "$BB" cut -c1-"$2"; }
+case_ok() { case $1 in ''|*[!A-Za-z0-9._-]*) return 1;; esac; [ "${#1}" -le 64 ]; }
+ask_t() { # ask_t seconds "prompt" default -> REPLY (default when no answer in time or no terminal)
+  printf '%s' "$2"; REPLY=""
+  if [ -t 0 ]; then read -t "$1" -r REPLY || { REPLY=""; echo; }; fi
+  [ -z "$REPLY" ] && REPLY=$3; return 0; }
+MEMKB=$("$BB" awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null); MEMKB=${MEMKB:-0}
+gb() { "$BB" awk -v k="$1" 'BEGIN{printf "%.1f", k/1048576}'; }
+if [ "$OPT_UNATT" = 0 ] && [ "$OPT_DRY" = 0 ]; then
+  [ -t 0 ] || echo "[C0F] No terminal to answer questions: the defaults are used. For a run without questions use: --unattended"
+  echo
+  echo "[C0F] QUESTIONS - press Enter after each answer. Enter alone takes the default shown."
+  echo
+  echo " 1. MEMORY DUMP"
+  echo "    Installed memory (RAM): $(gb "$MEMKB") GB. A memory dump needs about the SAME amount ($(gb "$MEMKB") GB) of EXTRA free storage"
+  echo "    on the output drive, and it is the slowest part (can take more than 30 minutes on a large server)."
+  echo "    Press Enter = TAKE the memory dump.  Type N = skip it (everything else is still collected)."
+  ask "    Take the memory dump? [Y/N] (Enter = Y): " Y; case "$REPLY" in [Nn]*) C0F_OPT_RAM=0;; *) C0F_OPT_RAM=1;; esac
+  echo
+  echo " 2. INCIDENT ID"
+  while :; do ask "    Incident ID (letters, digits . _ -  max 64), Enter = $_stamp: " "$_stamp"
+    if case_ok "$REPLY"; then OPT_CASE=$REPLY; break; else echo "    Only letters, digits, dot, underscore, dash (max 64). Try again."; fi; done
+  echo " 3. INCIDENT NAME"
+  ask "    Incident name (free text), Enter = C0F for Linux on $_stampr: " ""; OPT_INCIDENT=$REPLY
+  echo " 4. COLLECTOR NAME"
+  ask "    Collector name, Enter = anonymous: " ""; OPT_EXAMINER=$REPLY
+  echo
+  echo " 5. OUTPUT FOLDER"
+  OUT_DEF=$KIT/$HOST
+  while :; do
+    echo "    By default C0F writes to the folder where it runs, named after this server: $OUT_DEF"
+    ask "    Continue with this output folder? [Y/N] (Enter = Y): " Y
+    case "$REPLY" in [Nn]*) ;; *) OPT_OUT=$OUT_DEF; break;; esac
+    while :; do
+      ask "    Type the new output folder path: " ""; _p=$REPLY
+      [ -n "$_p" ] || { echo "    A path is needed."; continue; }
+      ask "    Use '$_p' as the output folder? [Y/N] (Enter = Y): " Y
+      case "$REPLY" in [Nn]*) continue;; *) OPT_OUT=$_p; break 2;; esac
+    done
+  done
+  if docker_present; then
+    echo
+    echo " 6. CONTAINERS"
+    echo "    C0F always collects all container configuration (Dockerfiles, compose files, daemon and container config, inspect, logs, networks)."
+    echo "    It can also take the container filesystems, the images and the volume data. This is BIG (often many GB) and slow."
+    ask_t 120 "    Also collect the container filesystems, images and volume data? [Y/N] (Enter = N, no answer in 2 minutes = N): " N
+    case "$REPLY" in [Yy]*) C0F_OPT_CEXPORT=1;; *) C0F_OPT_CEXPORT=0;; esac
+  fi
+  if db_present; then
+    echo
+    echo " 7. DATABASE FORENSIC DATA"
+    echo "    C0F always collects what needs no database login (configuration, logs, audit logs, binary logs, client history)."
+    echo "    It can also collect forensic data: redo/undo logs, tempdb, transaction log (.ldf) and audit files, live sessions,"
+    echo "    users and privileges. The live information needs a database login. C0F does NOT collect sensitive database values"
+    echo "    (table contents); the login is used for read-only queries on sessions, accounts and settings, is typed here,"
+    echo "    is kept only in memory and is never written to a file or the log."
+    ask_t 120 "    Collect database forensic data? [Y/N] (Enter = N, no answer in 2 minutes = N): " N
+    case "$REPLY" in
+      [Yy]*) C0F_OPT_DBFORENSIC=1
+        if db_present mysql; then
+          ask "    MySQL/MariaDB login user (Enter = skip the live queries for this engine): " ""; if [ -n "$REPLY" ]; then C0F_MYSQL_USER=$REPLY
+            printf '    Password for %s (not shown): ' "$C0F_MYSQL_USER"; "$BB" stty -echo 2>/dev/null; read -r C0F_MYSQL_PW; "$BB" stty echo 2>/dev/null; echo; fi; fi
+        if db_present postgres; then
+          ask "    PostgreSQL login user (Enter = skip the live queries for this engine): " ""; if [ -n "$REPLY" ]; then C0F_PG_USER=$REPLY
+            printf '    Password for %s (not shown): ' "$C0F_PG_USER"; "$BB" stty -echo 2>/dev/null; read -r C0F_PG_PW; "$BB" stty echo 2>/dev/null; echo; fi; fi;;
+      *) C0F_OPT_DBFORENSIC=0;;
+    esac
+  fi
+  echo
 fi
+# The database logins are not exported to the items: that would put the password into the environment of every
+# collector process, and the process environments are part of the evidence. They are kept in private variables and handed
+# only to the one item that needs them (run_item, D14-008), and only for the time that item runs.
+DBL_MU=${C0F_MYSQL_USER:-}; DBL_MP=${C0F_MYSQL_PW:-}; DBL_PU=${C0F_PG_USER:-}; DBL_PP=${C0F_PG_PW:-}
+unset C0F_MYSQL_USER C0F_MYSQL_PW C0F_PG_USER C0F_PG_PW
+OUTDIR=${OPT_OUT:-$KIT/$HOST}
 out_try() { mkdir -p "$1" 2>/dev/null && [ -d "$1" ] && ( : > "$1/.c0f-write-test-$$" ) 2>/dev/null && rm -f "$1/.c0f-write-test-$$"; }
 if ! out_try "$OUTDIR"; then
   echo "[C0F] WARNING: cannot write to the output folder $OUTDIR (read-only media or no permission). Trying other places ..."
   for alt in "$KIT/$HOST" "$PWD/c0f-out-$HOST" /var/tmp/c0f-out-$HOST /tmp/c0f-out-$HOST; do
     if out_try "$alt"; then OUTDIR=$alt; echo "[C0F] Output folder is now $OUTDIR"; break; fi
   done
-  out_try "$OUTDIR" || die "no writable output folder found. Use --out DIR" 2
+  out_try "$OUTDIR" || die "no writable output folder found. Run C0F again and give another output folder (for example on a USB disk)" 2
 fi
 OUTDIR=$(cd "$OUTDIR" && pwd -P)
 OUT_FSTYPE=$(stat -f -c %T "$OUTDIR" 2>/dev/null)
-case "$OUT_FSTYPE" in tmpfs|ramfs) echo "[C0F] WARNING: output folder $OUTDIR is in RAM ($OUT_FSTYPE): the collection uses the server's memory. Use --out DIR on a disk or USB if you can."; C0F_WARNINGS=$((${C0F_WARNINGS:-0}+1));; esac
+case "$OUT_FSTYPE" in tmpfs|ramfs) echo "[C0F] WARNING: output folder $OUTDIR is in RAM ($OUT_FSTYPE): the collection uses the server's memory. Choose an output folder on a disk or USB if you can."; C0F_WARNINGS=$((${C0F_WARNINGS:-0}+1));; esac
 out_is_external   # sets OUT_EXTERNAL=YES|NO and OUT_DEVICE
 WORKBASE=${OPT_WORK:-$OUTDIR/.work-$NAME}
 mkdir -p "$WORKBASE" || die "cannot create working folder $WORKBASE" 2
@@ -384,8 +502,8 @@ PATH="$BIN:$APPLETS:$LIB"; export PATH
 # keep tools from writing into the examined system's home folders
 export HOME="$T/home" XDG_CACHE_HOME="$T/home/.cache" XDG_CONFIG_HOME="$T/home/.config" KUBECACHEDIR="$T/home/.kube/cache" DOCKER_CONFIG="$T/home/.docker"
 export PAGER=cat SYSTEMD_PAGER=cat SYSTEMD_COLORS=0 SYSTEMD_LESS="" TERM=dumb
-export OUT_EXTERNAL C0F_OUT="$OUTROOT" C0F_TMP="$T" C0F_EXCL="$WORKBASE" C0F_OUTDIR="$OUTDIR" C0F_SINCE="$OPT_SINCE" C0F_PCAPSEC="$OPT_PCAPSEC" C0F_KUBECONFIG="$OPT_KUBECONFIG" C0F_KITDIR="$KIT"
-export C0F_OPT_RAM C0F_OPT_SWAP C0F_OPT_PCAP C0F_OPT_TIMELINE C0F_OPT_E2IMAGE C0F_OPT_CEXPORT C0F_OPT_DBBINLOG C0F_OPT_DBWAL C0F_OPT_DBDATA C0F_OPT_PDUMP C0F_OPT_SCREENSHOT C0F_OPT_CLIPBOARD
+export OUT_EXTERNAL C0F_OUT="$OUTROOT" C0F_TMP="$T" C0F_EXCL="$WORKBASE" C0F_OUTDIR="$OUTDIR" C0F_SINCE="$OPT_SINCE" C0F_PCAPSEC="$OPT_PCAPSEC" C0F_KUBECONFIG="$OPT_KUBECONFIG" C0F_KITDIR="$KIT" C0F_MAINPID=$$
+export C0F_OPT_RAM C0F_OPT_SWAP C0F_OPT_PCAP C0F_OPT_TIMELINE C0F_OPT_E2IMAGE C0F_OPT_CEXPORT C0F_OPT_DBBINLOG C0F_OPT_DBWAL C0F_OPT_DBDATA C0F_OPT_PDUMP C0F_OPT_SCREENSHOT C0F_OPT_CLIPBOARD C0F_OPT_DBFORENSIC
 export C0F_MAGIC="$KIT/share/magic.mgc" C0F_VERSION
 
 say "Self-test of kit tools on this host ..."
@@ -402,24 +520,12 @@ nblk=$(echo $KIT_BLOCKED | "$BB" wc -w); [ "$nblk" -gt 0 ] && warn "$nblk kit to
 # ------------------------------------------------------------------------------------------------
 # 7. Case details, estimate, start warning
 # ------------------------------------------------------------------------------------------------
-CASE=$OPT_CASE; EXAMINER=$OPT_EXAMINER; INCIDENT=$OPT_INCIDENT; TRUSTED_START=""; NOTE_START=""
-_stamp=$(date '+%Y%m%d-%H%M%S'); _stampr=$(date '+%Y-%m-%d %H:%M:%S')
-# free text: drop control characters and shell-hostile quoting; case ID: letters, digits . _ - only
-clean_text() { printf '%s' "$1" | "$BB" tr -d '\000-\037\177' | "$BB" cut -c1-"$2"; }
-case_ok() { case $1 in ''|*[!A-Za-z0-9._-]*) return 1;; esac; [ "${#1}" -le 64 ]; }
-[ -z "$CASE" ] || case_ok "$CASE" || die "--case may contain only letters, digits, dot, underscore and dash (max 64): '$CASE'" 2
-if [ "$OPT_YES" = 0 ] && [ "$OPT_DRY" = 0 ]; then
-  while :; do [ -n "$CASE" ] && break; ask "Case ID (letters/digits . _ -), Enter = $_stamp: " "$_stamp"; if case_ok "$REPLY"; then CASE=$REPLY; else echo "  Only letters, digits, dot, underscore, dash (max 64). Try again."; fi; done
-  [ -n "$INCIDENT" ] || { ask "Incident name (free text), Enter = C0F for Linux on $_stampr: " ""; INCIDENT=$REPLY; }
-  [ -n "$EXAMINER" ] || { ask "Collector name, Enter = anonymous: " ""; EXAMINER=$REPLY; }
-  ask "Current time from a TRUSTED clock (phone/GPS), UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip: " ""; TRUSTED_START=$REPLY
-  [ -n "$TRUSTED_START" ] && TRUSTED_START_SERVER=$(utc)
-  ask "Collector note (free text, Enter to skip): " ""; NOTE_START=$REPLY
-fi
+CASE=$OPT_CASE; EXAMINER=$OPT_EXAMINER; INCIDENT=$OPT_INCIDENT; TRUSTED_START=""; NOTE_START=""; TRUSTED_START_SERVER=""; TRUSTED_END_SERVER=""
+[ -z "$CASE" ] || case_ok "$CASE" || { warn "incident ID '$CASE' has characters other than letters, digits, dot, underscore, dash: the date-time stamp is used instead"; CASE=""; }
 [ -n "$CASE" ] || CASE=$_stamp
 INCIDENT=$(clean_text "${INCIDENT:-C0F for Linux on $_stampr}" 120); [ -n "$INCIDENT" ] || INCIDENT="C0F for Linux on $_stampr"
 EXAMINER=$(clean_text "${EXAMINER:-anonymous}" 64); [ -n "$EXAMINER" ] || EXAMINER=anonymous
-log "case=$CASE incident=$INCIDENT collector=$EXAMINER trusted_start=$TRUSTED_START note=$NOTE_START"
+log "case=$CASE incident=$INCIDENT collector=$EXAMINER"
 
 say "Estimating size (rough) ..."
 EST_KB=$(estimate_kb 2>/dev/null); EST_KB=${EST_KB:-0}
@@ -427,6 +533,10 @@ FREE_KB=$(df -Pk "$WORKBASE" 2>/dev/null | "$BB" awk 'NR==2{print $4}'); FREE_KB
 NEED_KB=$(( EST_KB * 2 ))
 gb() { "$BB" awk -v k="$1" 'BEGIN{printf "%.1f", k/1048576}'; }
 NITEMS=$("$BB" awk -F'\t' 'NR>1 && $1!~/^#/' "$KIT/catalog.tsv" | "$BB" wc -l)
+if [ "$C0F_OPT_RAM" = 1 ]; then
+  if [ "$FREE_KB" -ge "$MEMKB" ] 2>/dev/null; then say "Memory dump: needs about $(gb "$MEMKB") GB extra; free space on the output drive $(gb "$FREE_KB") GB: enough for the dump alone."
+  else warn "memory dump needs about $(gb "$MEMKB") GB extra but the output drive has only $(gb "$FREE_KB") GB free: the dump will be skipped when space runs low (everything else continues)"; fi
+else say "Memory dump: skipped by your answer (per-process dumps of suspicious processes are still taken)."; fi
 
 if [ "$OPT_DRY" = 1 ]; then
   echo "[C0F] DRY RUN - nothing is collected. Items and whether they apply on this host:"
@@ -454,26 +564,25 @@ echo " 6. Do not power off, reboot or clean up this host before the collection h
 [ "$OUT_EXTERNAL" = NO ] && echo " !  Writing to the examined system overwrites free space (less chance to recover deleted files)."
 [ "$FREE_KB" -lt "$NEED_KB" ] 2>/dev/null && { echo " !  Free space looks too small for the estimate (incl. RAM and archive). Large items (RAM, swap, process dumps, pcap,"
   echo "    timeline, e2image, DB files) are skipped once free space falls below the reserve; the rest is still collected."
-  echo "    The archive may not fit: prefer --out on external media or a network share."; }
+  echo "    The archive may not fit: prefer an output folder on external media or a network share."; }
 [ "$KIT_INTEGRITY" != VERIFIED ] && echo " !  Kit integrity is $KIT_INTEGRITY: results that depend on affected tools are flagged in the report."
 [ -r /sys/kernel/security/lockdown ] && "$BB" grep -q '\[integrity\]\|\[confidentiality\]' /sys/kernel/security/lockdown && echo " !  Kernel lockdown is active: the RAM dump may be refused."
 [ "$ARCH" = armv7 ] && echo " !  armv7: no RAM dump tool for 32-bit ARM (AVML is not released for it); per-process dumps are still taken."
-if [ "$OPT_YES" = 1 ]; then echo "[C0F] --yes given: continuing."; log "start warning acknowledged by --yes"
+if [ "$OPT_UNATT" = 1 ]; then echo "[C0F] --unattended: continuing without the confirmation question."; log "start warning acknowledged by --unattended (answers file $OPT_CONF)"
 else
   printf 'Type YES to continue, anything else to abort: '; ans=""
   if [ -t 0 ]; then read -r ans || ans=""; else { read -r ans </dev/tty; } 2>/dev/null || ans=""; fi
   if [ "$ans" != YES ]; then
-    [ -t 0 ] || [ -n "$ans" ] || { echo; say "No terminal to answer the question. For an unattended run use: --yes (optional: --case ID --incident NAME --collector NAME)"; }
+    [ -t 0 ] || [ -n "$ans" ] || { echo; say "No terminal to answer the question. For a run without questions use: --unattended (answers in c0f.conf)"; }
     say "Aborted by operator before collection."; rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; exit 2
   fi
   log "start warning acknowledged by operator (typed YES)"
 fi
 RUN_START_UTC=$(utc); RUN_START_NS=$(ns); RUN_START_LOCAL=$(date '+%Y-%m-%d %H:%M:%S %z')
 
-# archive password
-if [ "$OPT_PWPROMPT" = 1 ]; then printf 'Archive password: '; "$BB" stty -echo 2>/dev/null; read -r PW; "$BB" stty echo 2>/dev/null; echo; PW_SRC=prompt
-elif [ -n "$OPT_PW" ]; then PW=$OPT_PW; PW_SRC=option
-else PW=$HOST; PW_SRC="short hostname"; fi
+# archive password = the real short hostname of this server
+PW=$HOST_RAW; PW_SRC="short hostname"
+if [ -z "$PW" ]; then PW=$HOST; warn "the hostname is empty: the cleaned name '$HOST' is the archive password"; fi
 
 # ------------------------------------------------------------------------------------------------
 # 8. Output tree (always complete, folders stay empty when nothing is found)
@@ -495,7 +604,7 @@ ITEMS="$T/items.tsv"
 printf 'seq\tid\tdomain\ttype\ttool\tcommand_or_path\toutput\tstatus\treason\trc\tstart_utc\tend_utc\tduration_ms\tbytes\ttool_integrity\tnote\n' > "$ITEMS"
 # item process groups need the kit setsid; the time-limit question needs an operator at a terminal
 ITEM_PG=1; case " $KIT_BLOCKED " in *" setsid "*) ITEM_PG=0;; esac; [ -x "$BIN/setsid" ] || ITEM_PG=0
-TIMEOUT_ASK=0; [ "$OPT_YES" = 0 ] && [ "$OPT_TPROMPT" = 1 ] && [ -t 0 ] && TIMEOUT_ASK=1
+TIMEOUT_ASK=0   # no question about time limits: every item has a fixed safety limit; Ctrl+C keeps what is collected
 log "time limits: factor $OPT_TFACTOR, ask operator at limit: $( [ "$TIMEOUT_ASK" = 1 ] && echo yes || echo no ), process groups: $( [ "$ITEM_PG" = 1 ] && echo yes || echo no )"
 SEQ=0; C0F_INT=0; C0F_STOP=""; N_OK=0; N_EMPTY=0; N_NF=0; N_FAIL=0; N_TO=0; N_DEN=0; N_SKIP=0; N_PART=0
 trap 'C0F_INT=1' INT TERM
@@ -565,7 +674,7 @@ hard_ok() {
   if [ "$OUT_EXTERNAL" = NO ]; then min=$(( tot / 20 )); [ "$min" -lt 1048576 ] && min=1048576; else min=262144; fi
   [ "$free" -ge "$min" ]
 }
-LARGE_OPTS=" RAM SWAP PDUMP PCAP TIMELINE E2IMAGE CEXPORT DBBINLOG DBWAL DBDATA "; LOWSPACE=0; N_NOTRUN=0
+LARGE_OPTS=" RAM SWAP PDUMP PCAP TIMELINE E2IMAGE CEXPORT DBBINLOG DBWAL DBDATA DBFORENSIC "; LOWSPACE=0; N_NOTRUN=0
 rec() { # status reason rc start end dur bytes integrity note
   SEQ=$((SEQ+1))
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$SEQ" "$id" "$dom" "$typ" "$tool" \
@@ -579,7 +688,7 @@ is_file_out() { case "$1" in *.txt|*.tsv|*.csv|*.json|*.log|*.yaml|*.png) return
 run_item() {
   dd="$OUTROOT/$(domdir "$dom")"; orel="-"; o=""
   if [ -n "$C0F_STOP" ]; then rec SKIPPED "$C0F_STOP" - - - 0 0 - "not run: collection stopped"; return; fi
-  if [ "$opt" != - ] && ! opt_on "$opt"; then rec SKIPPED DISABLED_BY_OPTION - - - 0 0 - "--no option given"; return; fi
+  if [ "$opt" != - ] && ! opt_on "$opt"; then rec SKIPPED DISABLED_BY_OPTION - - - 0 0 - "answer N or default: not collected"; return; fi
   if [ "$LOWSPACE" = 1 ] && [ "$opt" != - ]; then case "$LARGE_OPTS:$cmd" in *:pcap_stop|*:shell_memory_history) ;;
     *" $opt "*) rec SKIPPED NO_SPACE - - - 0 0 - "large item not run: free space below the reserve"; return;; esac; fi
   if [ "$req" != - ]; then
@@ -600,12 +709,15 @@ run_item() {
   export C0F_CMD
   e="$T/err/$id.err"; s0=$(utc); n0=$(ns)
   lim=$((to * OPT_TFACTOR))
+  if [ "$cmd" = db_live_queries ]; then C0F_MYSQL_USER=$DBL_MU; C0F_MYSQL_PW=$DBL_MP; C0F_PG_USER=$DBL_PU; C0F_PG_PW=$DBL_PP; export C0F_MYSQL_USER C0F_MYSQL_PW C0F_PG_USER C0F_PG_PW; fi
   if [ "$ITEM_PG" = 1 ]; then
     "$BIN/setsid" "$BB" sh -c '. "$LIB/c0f-lib.sh"; eval "$C0F_CMD"' </dev/null >"$o" 2>"$e" &
-    watch_pid $! "$lim"; rc=$?
+    _ipid=$!; unset C0F_MYSQL_USER C0F_MYSQL_PW C0F_PG_USER C0F_PG_PW
+    watch_pid $_ipid "$lim"; rc=$?
   else   # kit setsid not usable: fixed limit enforced by timeout (no prompt)
     timeout -k 5 "$lim" "$BB" sh -c '. "$LIB/c0f-lib.sh"; eval "$C0F_CMD"' </dev/null >"$o" 2>"$e" &
-    watch_pid $! $((lim + 20)); rc=$?; [ "$rc" = 124 ] && TIMED_OUT=1
+    _ipid=$!; unset C0F_MYSQL_USER C0F_MYSQL_PW C0F_PG_USER C0F_PG_PW
+    watch_pid $_ipid $((lim + 20)); rc=$?; [ "$rc" = 124 ] && TIMED_OUT=1
   fi
   s1=$(utc); dur=$(( ($(ns) - n0) / 1000000 ))
   bytes=0; [ -f "$o" ] && bytes=$(stat -c %s "$o" 2>/dev/null || echo 0)
@@ -712,12 +824,7 @@ elif [ "$N_PART" -gt 0 ]; then RUN_STATUS="PARTIAL ($N_PART item(s) with failed 
 else RUN_STATUS=COMPLETE; fi
 [ "$LOWSPACE" = 1 ] && [ -z "$C0F_STOP" ] && { [ "$RUN_STATUS" = COMPLETE ] && RUN_STATUS="PARTIAL (low disk space: $N_NOTRUN large items not run)" || RUN_STATUS="${RUN_STATUS%)}; low disk space: $N_NOTRUN large items not run)"; }
 
-TRUSTED_END=""; NOTE_END=""
-if [ "$OPT_YES" = 0 ] && [ "${C0F_INT2:-0}" = 0 ]; then
-  ask "Current time from a TRUSTED clock again (UTC 'YYYY-MM-DD HH:MM:SS', Enter to skip): " ""; TRUSTED_END=$REPLY
-  [ -n "$TRUSTED_END" ] && TRUSTED_END_SERVER=$(utc)
-  ask "Collector closing note (Enter to skip): " ""; NOTE_END=$REPLY
-fi
+TRUSTED_END=""; NOTE_END=""   # no user clock input: time evidence is collected from the system (D02)
 export RUN_STATUS KIT_INTEGRITY KIT_SIG KIT_SUMS_SHA KIT_PUBKEY KIT_CHANGED HOST HOST_RAW HOST_IP NAME DISPLAY_NAME CASE EXAMINER INCIDENT
 export RUN_START_UTC RUN_END_UTC RUN_START_LOCAL RUN_END_LOCAL TRUSTED_START TRUSTED_START_SERVER TRUSTED_END TRUSTED_END_SERVER NOTE_START NOTE_END
 export C0F_INVOKER C0F_EUSER C0F_EUID OUTDIR WORKBASE OUT_FSTYPE OUT_EXTERNAL ORIG_ARGS PW_SRC OPT_FORCE APPLET_MODE HOST_NOTE
