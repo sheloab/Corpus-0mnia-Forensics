@@ -9,10 +9,14 @@ old, new or damaged systems without trusting the programs installed on the serve
 *A real run on a small test server (2 minutes). Try it yourself in the browser: [docs/demo.html](docs/demo.html)
 (download and open the file; type commands, answer the prompts, try wrong options).*
 
-* 227 catalog items in 23 domains (system, time, memory, processes, network, firewall, accounts,
+* 247 catalog items in 23 domains (system, time, memory, processes, network, firewall, accounts,
   persistence, services, software, filesystem, logs, web, databases, mail, applications, desktop/X11,
   containers, Kubernetes, virtualization, cloud agents, security tools, kernel/rootkit)
 * RAM image (AVML), per-process memory, swap, packet capture, filesystem timeline + bodyfile, ext metadata image
+* drives attached now and connected before, foreign code in the memory of running programs, missing updates,
+  files in Desktop/Downloads/Documents and temp folders with hashes, chat, cloud storage and scan tools
+* saved browser passwords and cookies of every account, shown in the HTML report; what cannot be opened is
+  marked `NOT decrypted` with the reason
 * every file hashed (SHA-256 + MD5) with its original timestamps; chain-of-custody, failures and
   not-collected lists, tools-used list (kit vs. server programs)
 * a failing command is reported and the run continues; disk space is protected (large items are skipped
@@ -23,32 +27,37 @@ old, new or damaged systems without trusting the programs installed on the serve
 
 ## Download and use
 
+The source here can be newer than the latest signed kit under **Releases**.
+
 1. Download from **Releases**: `C0F-<version>.tar.gz`, `RELEASE-SHA256SUMS.txt`, `RELEASE-SHA256SUMS.txt.minisig`.
 2. **Verify on your own workstation** before using it: see [VERIFY.md](VERIFY.md).
 3. Copy the extracted `C0F-KIT/` folder to the server (USB disk or network share preferred) and run as root:
 
        sudo ./c0f                      # no /bin/sh on the host?  ./bin/x86_64/busybox sh ./c0f.sh
 
-4. Read the warning screen and type `YES`. The archive, report and custody summary are written to
-   `<kit folder>/<HOSTNAME>/` (or `--out DIR`). Default archive password: the short hostname
-   (`--password-prompt` to choose one).
+4. Answer the questions (Enter = default), read the warning screen and type `YES`. The archive, report and custody
+   summary are written to `<kit folder>/<HOSTNAME>/` or to the folder you chose. Archive password: the short hostname.
 
-`./c0f --help` lists all options (`--no-ram`, `--no-pcap`, `--dry-run`, `--self-test`, ...).
+There are no options to learn. `sudo ./c0f --unattended` takes the answers from a file (`c0f.conf.template`),
+`./c0f --verify` only checks the kit, `./c0f --help` shows the rest.
 
 ## Documentation
 
 | Document | Content |
 |---|---|
 | [docs/STEP-BY-STEP.md](docs/STEP-BY-STEP.md) | **start here**: download, verify, run with one command, read the result |
+| [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) | what is new, what was fixed, what was tested, known limits |
 | [docs/GUIDE.md](docs/GUIDE.md) | step by step with real input and output, the time-limit question, unattended runs, every error and warning with its fix, exit codes, **how long a run takes** for small to very large servers, disk space |
-| [docs/REFERENCE.md](docs/REFERENCE.md) | everything C0F collects: all 227 items with command, kit tools, server programs used, output file and time limit; list of kit tools |
+| [docs/REFERENCE.md](docs/REFERENCE.md) | everything C0F collects: all 247 items with command, kit tools, server programs used, output file and time limit; list of kit tools |
 | [docs/DEMO.md](docs/DEMO.md) | full transcript of the demo run, plus the animated and the interactive demo |
 | [VERIFY.md](VERIFY.md) | how to check that a kit or release is genuine (Linux and Windows) |
 | `README.txt` in the kit | the complete manual: every item with purpose, expected output, meaning of an empty result, forensic value, impact on the system, references |
 
 GUIDE, REFERENCE and VERIFY are also inside the kit (`docs/`), so they are available offline on the server.
 
-**Authorized use only.** The output contains password hashes, keys, tokens and personal data.
+**Authorized use only.** The output contains password hashes, readable browser passwords and cookies,
+keys, tokens and personal data. The archive password is only the host name: store the archive on an encrypted or
+access-controlled disk.
 Collection writes to the output disk and adds entries to system logs; prefer external media.
 
 ## Official release key

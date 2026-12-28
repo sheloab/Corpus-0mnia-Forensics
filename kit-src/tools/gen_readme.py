@@ -201,7 +201,7 @@ o.append("""  1. Mount/copy the kit on the server (keep the folder structure). T
        6 Containers: also images, container filesystems and volume data? (only if Docker is found; default N, 2 minutes = N)
        7 Database forensic data? (only if a database is found; default N, 2 minutes = N; with Y you type a login per database,
          kept in memory only)
-     Read the warning screen and type YES (anything else aborts, exit code 2).
+     Read the warning screen and type YES (NO, X or Ctrl+C leaves, exit code 2).
   4. Wait. Progress is shown per domain; every failure is a WARN line and the run continues. Every item has a fixed safety time limit
      (nothing to answer). Ctrl+C stops the collection and keeps what was collected so far.
   5. At the end note the archive path, SHA-256 and password shown on screen (section 8).
@@ -290,7 +290,7 @@ o.append("""  <output folder>/
                           artefact that was looked for but not collected
     report.txt            summary; COLLECTED / NOT COLLECTED (reason) / FAILED (reason) lists
     chain-of-custody.txt  incident, collector, host identity, times, kit hashes, manifest hash, handover form
-    failures.csv, not-collected.csv, items.tsv, tools-used.csv (kit tools + server programs used with SHA-256),
+    failures.csv, errors.csv (cause and fix), not-collected.csv, items.tsv, tools-used.csv (kit tools + server programs used with SHA-256),
     kit-integrity.csv, kit-selftest.csv, collector.log (every step with UTC time, exit code, duration)
 
   Status values:  OK  EMPTY  NOT FOUND  SKIPPED  FAILED  TIMEOUT  DENIED   (sub-results may show PARTIAL)
@@ -349,6 +349,7 @@ o.append("")
 o.append(wrap("Changes made for C0F: chkrootkit's chkwtmp, chklastlog and chkutmp are compiled against a header with the real glibc login-record layout (musl's own layout differs, which made the stock build misread wtmp); chkwtmp's long/time_t cast is fixed for 32-bit ARM. util-linux last/utmpdump, coreutils who and procps w are NOT shipped because musl's utmp functions are stubs (they returned empty or wrong data in tests); login records are read with c0f-logins instead, and the server's own last/who/w are run as a cross-check.", 2, "  "))
 
 o.append(h1("13. VERSION HISTORY"))
+o.append(wrap("1.0.5  The start question accepts YES or NO in any letter case, asks again on anything else, and NO, X or Ctrl+C leave cleanly with nothing left behind. Live progress line and a still-working line in collector.log every 30 seconds. Ctrl+C during the collection asks before it stops. New 99_custody/errors.csv: the likely cause and the fix of every error. --debug option. Run information (system, limits, security products) in collector.log. Report: green tick, red X, cause hints for damaged files, the Up button works from an open file. New step-by-step manual. New items: drives attached now and connected before (D11-019), snapshots, memory map check and details of running programs, pending updates, files in user and temp folders with hashes, chat, cloud storage and network scanner programs, osquery. Saved browser passwords and cookies of every account are shown in the report; entries that cannot be opened say NOT decrypted with the reason. Fixed: Chrome cookies had unreadable characters in front, browser profiles in unusual folders had no name, Btrfs partitions had no mount point in the drive list.", 9, "  "))
 o.append("  1.0.4  Plain start with seven questions (memory dump, incident ID, incident name, collector name, output folder, containers, database); no options. --unattended [FILE] reads the same answers from c0f.conf, --verify (--self-test) checks the kit only and writes kit_verify_report.log. The kit check runs first and never stops the run. The archive password is the real short hostname. Time is evidence only (item D02-012 collects time-sync evidence, including third-party NTP). Podman, k3s and containerised databases: images, container filesystems, volumes and database data folders are collected; live database queries run the client inside the container when the host has none. Empty items stay listed and the HTML report shows them as no data found.")
 o.append("  1.0.3  C0F no longer stops on an error: a failed kit check, a missing root right or a low disk now produce a clear warning and the collection continues (a failed kit check marks the status COMPROMISED). The output folder is created wherever C0F runs, with a fallback folder if it cannot be written, and the end notice shows the output folder and the HTML report location.")
 o.append(f"  1.0.2  manifest records file names with a backslash correctly; collector.log in the archive equals its manifest hash; the report viewer checks every file against the manifest and warns on any difference; a storage warning is added; the launcher works when started through a symbolic link.")

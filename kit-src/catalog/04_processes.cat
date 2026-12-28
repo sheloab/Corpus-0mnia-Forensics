@@ -137,3 +137,34 @@ expect: top header and process list.
 empty: Never empty.
 value: Cryptominers and runaway processes.
 ref: UAC:top
+
+@phase 2560
+[D04-016] FUNC kit 3600
+cmd: proc_strings
+out: process-strings
+opt: PSTRINGS
+purpose: Printable strings of every running program, one file per program, read through /proc (deleted programs included). Only with process_strings=Y in the answers file.
+expect: process-strings/index.tsv and one .strings.txt per program (at most 50 MB each).
+empty: Never empty.
+value: Addresses, commands and passwords inside unknown programs.
+sensitive: yes
+ref: UAC:strings_running_processes
+
+@phase 2440
+[D04-017] FUNC kit 1800
+cmd: memory_map_check
+out: memory-map-check
+purpose: Executable memory that does not come from a normal program file: memory without a file (with a check for a program image), memfd, deleted files, temp folders, writable program files; LD_PRELOAD/LD_AUDIT per program; loaded program files that no package owns.
+expect: findings.tsv and loaded-files-without-package.tsv.
+empty: Programs that translate code while running (Java, browsers) always appear.
+value: Injected code and libraries.
+ref: SANS-FOR577
+
+[D04-018] FUNC mixed 1800
+cmd: running_program_details
+out: program-details
+purpose: Every running program: hash, type, entropy, packer mark; with readelf on the server also sections, needed libraries, search path and imported names.
+expect: index.tsv and one .readelf.txt per program.
+empty: Never empty.
+value: Packed or encrypted programs, unusual library paths.
+ref: UAC:hash_running_processes

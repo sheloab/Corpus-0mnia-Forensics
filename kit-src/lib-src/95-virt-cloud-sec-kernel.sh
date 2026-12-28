@@ -124,3 +124,28 @@ run_chkrootkit() {
   return 0
 }
 kernel_logs_now() { dmesg -T 2>/dev/null || dmesg 2>&1; echo; echo "== dmesg with raw timestamps"; dmesg -x 2>&1 | tail -n 5000; return 0; }
+# osquery_queries: read-only questions to the osquery program of the server, only when it is installed. HOME points to the work folder,
+# so osqueryi does not write its history below the home folder of root.
+osquery_queries() {
+  bad=0; ok=0; mk "$C0F_TMP/osq-home"
+  while IFS='|' read -r nm q; do [ -n "$nm" ] || continue
+    if HOME="$C0F_TMP/osq-home" srv osqueryi --json "$q" > "$ITEM_OUT/$nm.json" 2> "$C0F_TMP/osq.err" < /dev/null && [ -s "$ITEM_OUT/$nm.json" ]; then ok=$((ok+1))
+    else sub FAILED EXIT_NONZERO "$nm: $(head -c 200 "$C0F_TMP/osq.err" | tr '\t\n' '  ')"; bad=1; [ -s "$ITEM_OUT/$nm.json" ] || rm -f "${ITEM_OUT:?}/$nm.json"; fi
+  done <<'OSQ'
+processes|SELECT p.pid, p.parent, p.name, p.path, p.cmdline, p.cwd, p.on_disk, p.uid, u.username, p.start_time FROM processes AS p LEFT JOIN users AS u ON p.uid = u.uid;
+sockets|SELECT s.pid, p.name, p.path, s.protocol, s.local_address, s.local_port, s.remote_address, s.remote_port, s.state FROM process_open_sockets AS s LEFT JOIN processes AS p ON s.pid = p.pid;
+listening_ports|SELECT l.pid, p.name, p.path, l.protocol, l.address, l.port FROM listening_ports AS l LEFT JOIN processes AS p ON l.pid = p.pid;
+users|SELECT * FROM users;
+logged_in_users|SELECT * FROM logged_in_users;
+last|SELECT * FROM last;
+authorized_keys|SELECT u.username, a.* FROM users AS u JOIN authorized_keys AS a ON u.uid = a.uid;
+shell_history|SELECT u.username, h.* FROM users AS u JOIN shell_history AS h ON u.uid = h.uid;
+crontab|SELECT * FROM crontab;
+startup_items|SELECT * FROM startup_items;
+systemd_units|SELECT * FROM systemd_units;
+kernel_modules|SELECT * FROM kernel_modules;
+suid_bin|SELECT * FROM suid_bin;
+mounts|SELECT * FROM mounts;
+OSQ
+  [ $ok = 0 ] && return 1; [ $bad = 1 ] && return 13; return 0
+}

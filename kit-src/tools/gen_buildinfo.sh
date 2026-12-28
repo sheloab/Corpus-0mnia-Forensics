@@ -4,7 +4,7 @@
 # BUILDINFO.txt: how and from what this kit was built (no personal or host-identifying data).
 set -eu
 W=$(cd "$(dirname "$0")/../.." && pwd); K=${1:?kit}; V=${2:?version}
-img=$(sudo -n docker image inspect c0f-build:1 --format '{{.Id}}' 2>/dev/null || echo unknown)
+img=$(sudo -n docker image inspect c0f-build:1 --format '{{.Id}}' 2>/dev/null | grep . || echo unknown)
 {
 echo "C0F (Corpus-0mnia Forensics) $V - build information"
 echo "built (UTC date)     : $(date -u +%Y-%m-%d)"

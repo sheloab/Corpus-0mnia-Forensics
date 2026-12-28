@@ -93,14 +93,14 @@ The kit check (step 2) always runs **before** the questions. After the questions
     Estimated size: ~4.5 GB (rough; ~2x needed while archiving)   Free space: 37.7 GB   Items: 232
  6. Do not power off, reboot or clean up this host before the collection has finished.
  !  Writing to the examined system overwrites free space (less chance to recover deleted files).
-Type YES to continue, anything else to abort: YES
+Type YES to start or NO to exit/quit (Ctrl+C or X also exits): YES
 ```
 
-Only the exact word `YES` (capital letters) starts the collection. Anything else ends the run:
+`YES` (capital or small letters) starts the collection. `NO`, `X` or Ctrl+C ends the run; any other answer is asked again:
 
 ```
-Type YES to continue, anything else to abort: no
-[C0F] Aborted by operator before collection.
+Type YES to start or NO to exit/quit (Ctrl+C or X also exits): no
+[C0F] Exit: nothing collected.
 ```
 (exit code 2, nothing collected, the output folder is left empty)
 
@@ -239,7 +239,7 @@ Messages in the tables are copied from real runs of C0F 1.0.0. The "During colle
 | `./c0f` as a normal user, no sudo rights | `[C0F] WARNING: C0F is NOT running as root.` (explains what will be missing) | collection continues; for the full result log in as root or use sudo | 0/1 |
 | `./c0f` as a normal user with sudo | `[C0F] Not running as root: re-starting with sudo (/usr/bin/sudo).` then the sudo password prompt | type your sudo password | - |
 | no terminal (e.g. a remote command) and no `--unattended` | `[C0F] No terminal to answer questions: the defaults are used.` then, at the warning screen, `[C0F] No terminal to answer the question. For a run without questions use: --unattended` and `Aborted by operator before collection.` | use `--unattended` | 2 |
-| `YES` not typed at the warning screen | `[C0F] Aborted by operator before collection.` | run again and type `YES` | 2 |
+| `NO`, `X` or Ctrl+C at the warning screen | `[C0F] Exit: nothing collected.` | run again and type `YES` | 2 |
 
 ### Output folder problems (nothing is collected)
 

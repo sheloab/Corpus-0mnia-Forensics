@@ -51,5 +51,6 @@ C0F checks the signature with the `minisign.pub` inside the kit plus the SHA-256
 This self-check catches damaged or partly modified kits. It cannot replace steps 1-2, because a fully
 replaced kit controls its own check.
 
-If the signature fails or a core file is modified, C0F stops before collecting (see section 4 of the
-kit `README.txt`).
+If the signature fails or a file is missing or modified, C0F shows a warning, collects anyway (evidence first) and
+marks the run as not trusted in the report. Get a fresh kit, verify it with steps 1-2, and run again if you can
+(see section 4 of the kit `README.txt`).

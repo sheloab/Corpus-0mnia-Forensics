@@ -256,7 +256,7 @@ EOA
   [ -s "$C0F_TMP/auth.all" ] || { rm -f "${C0F_TMP:?}/auth.ep" "${C0F_TMP:?}/auth.all"; echo "no authentication log found"; return 11; }
   { echo "sources (time range per source, UTC):"; TZ=UTC awk -F'\t' '{s=$3; c[s]++; if($1!="-"){ if(!(s in a)||$1+0<a[s]+0)a[s]=$1; if(!(s in z)||$1+0>z[s]+0)z[s]=$1 }} END{for(s in c) printf "  %s lines=%d first=%s last=%s\n", s, c[s], (s in a)?strftime("%Y-%m-%dT%H:%M:%SZ",a[s]):"-", (s in z)?strftime("%Y-%m-%dT%H:%M:%SZ",z[s]):"-"}' "$C0F_TMP/auth.ep" | sort
     echo "journal lines are only added for times OUTSIDE the range of the auth.log/secure files (no double counting)."
-    echo "time_basis: log-offset = offset written in the log line; server-offset-assumed = server offset now ($off) applied, year taken from the file date (traditional syslog has no year/offset)."; } > "$ITEM_OUT/sources.txt"
+    echo "time_basis: log-offset = offset written in the log line; server-offset-assumed = server offset now ($off) applied, year taken from the file date (traditional syslog comes without year/offset)."; } > "$ITEM_OUT/sources.txt"
   { printf 'time\thost\tuser\tsource_ip\tport\tmethod\tkey\n'
     grep -a 'Accepted ' "$C0F_TMP/auth.all" | awk 'function fx(v){ if (v!="-" && v ~ /^[=+@-]/) v="\047" v; return v } {for(i=1;i<=NF;i++){ if($i=="Accepted"){m=$(i+1); u=$(i+3); ip=$(i+5); pt=$(i+7)} if($i ~ /^SHA256:|^MD5:/) k=$i } t=($1 ~ /T/)?$1:$1" "$2" "$3; h=($1 ~ /T/)?$2:$4; print t"\t"fx(h)"\t"fx(u)"\t"fx(ip)"\t"pt"\t"m"\t"fx(k); k=""}'; } > "$ITEM_OUT/ssh-accepted.tsv"
   TZ=UTC awk -f "$awk_f" "$C0F_TMP/auth.ep" > "$ITEM_OUT/failed-logins.tsv"
@@ -269,4 +269,81 @@ EOA
   grep -aE 'useradd|userdel|usermod|groupadd|groupdel|passwd\[|chpasswd|chage|new user|new group|delete user|change user|faillock' "$C0F_TMP/auth.all" | grep -avE 'pam_unix\((sshd|sudo|su|login):session\)' > "$ITEM_OUT/account-changes.txt"
   grep -aE 'session opened|session closed' "$C0F_TMP/auth.all" | tail -n 200000 > "$ITEM_OUT/sessions-opened-closed.txt"
   rm -f "${C0F_TMP:?}/auth.all" "${C0F_TMP:?}/auth.ep" "$awk_n" "$awk_f"; rm_empty "$ITEM_OUT"; return 0
+}
+# snapshots: file system and system snapshots (the state before an incident can still be in one)
+# every drive attached now, and every drive the logs and user files still remember
+drives_history() {
+  _dl="$C0F_TMP/drives.lst"; _dn="$ITEM_OUT/drives-now.tsv"
+  # 1. attached now: kernel list (/sys/block) plus what udev recorded; works without lsblk
+  printf 'name\tkind\tbus\tremovable\tsize_bytes\tvendor\tmodel\tserial\tfilesystem\tlabel\tuuid\tmounted_at\tstable_names\n' > "$_dn"
+  for d in /sys/block/*; do [ -e "$d/dev" ] || continue
+    [ "$(cat "$d/size" 2>/dev/null)" = 0 ] && case "$d" in */loop*|*/ram*|*/nbd*|*/zram*) continue;; esac
+    printf '%s\tdisk\t%s\n' "$d" "$d"; for q in "$d"/*/partition; do [ -f "$q" ] && printf '%s\tpartition\t%s\n' "${q%/partition}" "$d"; done
+  done > "$_dl"
+  while IFS="$TAB" read -r d k top; do
+    mm=$(cat "$d/dev" 2>/dev/null); sz=$(cat "$d/size" 2>/dev/null); u=/run/udev/data/b$mm; [ -f "$u" ] || u=/dev/null
+    case "$(readlink -f "$top" 2>/dev/null)" in */usb[0-9]*) bus=usb;; */nvme*) bus=nvme;; */mmc_host/*) bus=mmc;; */virtio*) bus=virtio;; */virtual/*) bus=virtual;; *) bus=;; esac
+    dmn=$(cat "$d/dm/name" 2>/dev/null)   # btrfs: mountinfo gives no disk number (0:NN): there the device name after the " - " decides
+    mnt=$(awk -v m="$mm" -v a="/dev/${d##*/}" -v b="/dev/mapper/${dmn:--}" '{ s=""; for (i=7; i<NF; i++) if ($i=="-") { s=$(i+2); break } } $3==m || ($3 ~ /^0:/ && (s==a || s==b)) {printf "%s%s",(n++?" | ":""),$5}' /proc/1/mountinfo 2>/dev/null)
+    awk -v name="${d##*/}" -v k="$k" -v bus="$bus" -v rm="$(cat "$top/removable" 2>/dev/null)" -v sz="$((${sz:-0} * 512))" -v v0="$(cat "$top/device/vendor" 2>/dev/null)" -v m0="$(cat "$top/device/model" 2>/dev/null || cat "$top/device/name" 2>/dev/null)" -v s0="$(cat "$top/device/serial" 2>/dev/null)" '
+      function c(x){ gsub(/[\t\r\n]/," ",x); gsub(/^ +| +$/,"",x); return x }
+      /^E:/{ i=index($0,"="); if(i) e[substr($0,3,i-3)]=substr($0,i+1) }
+      END{ if(bus=="") bus=e["ID_BUS"]; v=c(e["ID_VENDOR"]); if(v=="") v=c(v0); m=c(e["ID_MODEL"]); if(m=="") m=c(m0); s=c(e["ID_SERIAL_SHORT"]); if(s=="") s=c(e["ID_SERIAL"]); if(s=="") s=c(s0)
+        printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t", name,k,c(bus),(rm=="1"?"yes":"no"),sz,v,m,s,c(e["ID_FS_TYPE"]),c(e["ID_FS_LABEL"]),c(e["ID_FS_UUID"]) }' "$u" >> "$_dn"
+    stn=$(sed -n 's/^S:\(disk\/by-id\/.*\)$/\1/p' "$u" | tr '\n' ' '); printf '%s\t%s\n' "$mnt" "$stn" >> "$_dn"
+  done < "$_dl"
+  { printf 'source\tmounted_at\ttype\toptions\n'; awk '$3 ~ /^(nfs|nfs4|cifs|smb3|smbfs|ncpfs|afs|ceph|glusterfs|9p|virtiofs|davfs|fuse\..*|fuse|autofs|iso9660|udf)$/ {print $1"\t"$2"\t"$3"\t"$4}' /proc/1/mounts; } > "$ITEM_OUT/network-and-other-mounts.tsv" 2>/dev/null
+  # 2. places and drives that settings and user files remember (before the logs: large logs may use up the time limit)
+  { printf 'source\tuser\ttime\tvalue\n'
+    awk '!/^[ \t]*(#|$)/{ gsub(/\t/," "); print "/etc/fstab\t\t\t"$0 }' /etc/fstab 2>/dev/null
+    for f in /etc/auto.* /etc/systemd/system/*.mount /etc/systemd/system/*.automount; do [ -f "$f" ] && awk -v f="$f" '/^What=|^Where=|^Type=/ || (f ~ /^\/etc\/auto\./ && !/^[ \t]*(#|$)/) { gsub(/\t/," "); print f"\t\t\t"$0 }' "$f"; done
+    for f in /media/* /media/*/* /run/media/*/* /mnt /mnt/*; do [ -d "$f" ] && printf 'mount folder\t%s\t%s\t%s\n' "$(stat -c %U "$f" 2>/dev/null)" "$(stat -c %y "$f" 2>/dev/null)" "$(printf '%s' "$f" | tr '\t\n' '  ')"; done
+    each_home | while IFS="$TAB" read -r u _ h _; do
+      for f in "$h"/.config/gtk-3.0/bookmarks "$h"/.config/gtk-4.0/bookmarks "$h"/.gtk-bookmarks; do [ -f "$f" ] && awk -v f="$f" -v u="$u" '/^(file:\/\/\/(media|mnt|run\/media)|smb:|sftp:|ftp:|ftps:|dav|nfs:|afp:|mtp:|gphoto2:)/{ gsub(/\t/," "); print f"\t"u"\t\t"$0 }' "$f"; done
+      for f in "$h/.local/share/recently-used.xbel" "$h/.recently-used.xbel" "$h/.local/share/user-places.xbel"; do [ -f "$f" ] && awk -v f="$f" -v u="$u" '/<bookmark /{ if (match($0,/href="(file:\/\/\/(media|mnt|run\/media)|smb:|sftp:|ftp:|dav|nfs:|mtp:|gphoto2:)[^"]*"/)) { x=substr($0,RSTART+6,RLENGTH-7); t=""; if (match($0,/visited="[^"]*"/)) t=substr($0,RSTART+9,RLENGTH-10); else if (match($0,/modified="[^"]*"/)) t=substr($0,RSTART+10,RLENGTH-11); gsub(/\t/," ",x); print f"\t"u"\t"t"\t"x } }' "$f"; done
+      for f in "$h"/.bash_history "$h"/.zsh_history "$h"/.ash_history "$h"/.sh_history "$h"/.history "$h"/.local/share/fish/fish_history; do [ -f "$f" ] && TZ=UTC awk -v f="$f" -v u="$u" '{ l=$0; t=""; if (l ~ /^#[0-9]+$/) { ts=substr(l,2); next } if (l ~ /^: [0-9]+:[0-9]+;/) { t=l; sub(/^: /,"",t); sub(/:.*/,"",t); sub(/^[^;]*;/,"",l) } sub(/^- cmd: /,"",l); if (l ~ /^ *(sudo +)?((u?mount|udisksctl|sshfs|mount\.[a-z0-9]+|cryptsetup|mkfs[.a-z0-9]*|ntfs-3g|gio +mount|losetup)( |$)|dd .*of=\/dev\/)/) { if (t=="") t=ts; if (t!="") t=strftime("%Y-%m-%dT%H:%M:%SZ",t); gsub(/\t/," ",l); print f"\t"u"\t"t"\t"l } ts="" }' "$f"; done
+    done; } > "$ITEM_OUT/remembered-drives.tsv" 2>/dev/null
+  # 3. connected before: kernel and udisks lines in the journal and in the text logs, also the rotated ones
+  _kf='usb [0-9.-]+: (new .*USB device number|New USB device found|Product:|Manufacturer:|SerialNumber:|USB disconnect)|usb-storage [0-9.-]+:|scsi ?(host)?[0-9]+ ?: (usb-storage|uas)|(sd|sr|scsi) [0-9:]+: .*(Attached|logical blocks|Direct-Access|CD-ROM)|mmc[0-9]+: (new|card [0-9a-f]+ removed)|mmcblk[0-9]+: mmc|nvme nvme[0-9]+: |(EXT[234]|FAT|exFAT|BTRFS|XFS|F2FS|ISOFS|UDF|ntfs3?)(-fs)?:? ?\(?[a-z0-9-]+\)?: |BTRFS.*(device |/dev/)|CIFS: Attempting to mount|udisksd\[?[0-9]*\]?: .*([Mm]ounted|Cleaning)'
+  : > "$C0F_TMP/drives.log"; _src=0
+  _add() { awk -v src="$1" -v yr="$2" -v mo="$3" '{ if ($1 ~ /^([0-9][0-9][0-9][0-9]-|boot)/) t=$1; else { m=index("JanFebMarAprMayJunJulAugSepOctNovDec",$1); if (!m) next; m=(m+2)/3; y=(m>mo+0)?yr-1:yr; t=sprintf("%s-%02d-%02dT%s (server time, year assumed)",y,m,$2,$3) } gsub(/\t/," "); print src"\t"t"\t"$0 }' >> "$C0F_TMP/drives.log"; }
+  if has journalctl; then _src=$((_src + 1)); TZ=UTC srv journalctl --no-pager -o short-iso _TRANSPORT=kernel + SYSLOG_IDENTIFIER=udisksd 2>/dev/null < /dev/null | grep -aE "$_kf" | _add journal 0 0; fi
+  _hk=; for f in /var/log/kern.log*; do [ -f "$f" ] && _hk=1; done
+  ls -tr /var/log/kern.log* /var/log/messages* /var/log/syslog* 2>/dev/null > "$_dl"
+  while IFS= read -r f; do [ -f "$f" ] || continue; _src=$((_src + 1)); _f=$_kf; [ -n "$_hk" ] && case "$f" in */syslog*) _f='udisksd\[?[0-9]*\]?: .*([Mm]ounted|Cleaning)';; esac   # syslog repeats the lines of kern.log
+    case "$f" in *.gz) zcat "$f";; *.xz) xz -dc "$f";; *.bz2) bzip2 -dc "$f";; *) cat "$f";; esac 2>/dev/null | grep -aE "$_f" | _add "$f" "$(date -r "$f" +%Y)" "$(date -r "$f" +%m)"
+  done < "$_dl"
+  [ -s "$C0F_TMP/drives.log" ] || { _src=$((_src + 1)); dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\] /boot+\1s - kernel: /p' | grep -aE "$_kf" | _add dmesg 0 0; }
+  { printf 'source\ttime\tlog_line\n'; cat "$C0F_TMP/drives.log"; } > "$ITEM_OUT/drive-events.tsv"
+  { printf 'source\tconnected\tdisconnected\tstorage\tusb_port\tvendor_id\tproduct_id\tmanufacturer\tproduct\tserial\tdisk\tsize\tmounted\n'
+    awk -F'\t' '
+      function out(p){ if (!(p in on)) return; if (ven[p]!="" || st[p]!="") print src[p]"\t"on[p]"\t"off[p]"\t"(st[p]?"yes":"no")"\t"p"\t"ven[p]"\t"prd[p]"\t"man[p]"\t"nam[p]"\t"ser[p]"\t"dsk[p]"\t"siz[p]"\t"mou[p]; delete on[p]; delete off[p]; delete st[p]; delete ven[p]; delete prd[p]; delete man[p]; delete nam[p]; delete ser[p]; delete dsk[p]; delete siz[p]; delete mou[p] }
+      function all(  p){ for (p in on) L[p]=1; for (p in L) { out(p); delete L[p] } for (p in host) delete host[p]; for (p in byd) delete byd[p] }
+      function new(p,s,t){ out(p); src[p]=s; on[p]=t; off[p]=""; last=p }
+      { if ($1!=cur) { all(); cur=$1; last="" }
+        i=index($3," kernel: "); if (i) { m=substr($3,i+9); sub(/^\[ *[0-9.]+\] /,"",m) } else { i=index($3,": Mounted "); if (!i) next; m=substr($3,i+2) }
+        if (m ~ /^usb [0-9.-]+: /) { split(m,w," "); p=w[2]; sub(/:$/,"",p); r=substr(m,length(p)+7)
+          if (r ~ /^new .*USB device number/) new(p,$1,$2)
+          else if (r ~ /^New USB device found/) { if (!(p in on) || ven[p]!="") new(p,$1,$2); last=p; v=r; sub(/.*idVendor=/,"",v); sub(/[, ].*/,"",v); ven[p]=v; v=r; sub(/.*idProduct=/,"",v); sub(/[, ].*/,"",v); prd[p]=v }
+          else if (!(p in on)) next
+          else if (r ~ /^Product: /) nam[p]=substr(r,10); else if (r ~ /^Manufacturer: /) man[p]=substr(r,15); else if (r ~ /^SerialNumber: /) ser[p]=substr(r,15)
+          else if (r ~ /^USB disconnect/) { off[p]=$2; out(p) } }
+        else if (m ~ /^usb-storage [0-9.-]+:/) { p=m; sub(/^usb-storage /,"",p); sub(/:.*/,"",p); if (p in on) st[p]=1 }
+        else if (m ~ /^scsi ?(host)?[0-9]+ ?: (usb-storage|uas)/) { h=m; sub(/^scsi ?(host)?/,"",h); sub(/[^0-9].*/,"",h); p=last; if (m ~ /usb-storage [0-9]/) { p=m; sub(/.*usb-storage /,"",p); sub(/:.*/,"",p) } if (p in on) { host[h]=p; st[p]=1 } }
+        else if (m ~ /^(sd|sr) [0-9]+:/) { h=m; sub(/^s[dr] /,"",h); sub(/:.*/,"",h); if (h in host) { p=host[h]; if (p in on) { d=m; if (match(d,/\[[a-z]+[0-9]*\]/)) { d=substr(d,RSTART+1,RLENGTH-2); dsk[p]=d; byd[d]=p } if (m ~ /logical blocks/ && match(m,/\([^)]*\)/)) siz[p]=substr(m,RSTART+1,RLENGTH-2) } } }
+        else if (match(m,/\(?sd[a-z]+[0-9]*\)?/)) { d=substr(m,RSTART,RLENGTH); gsub(/[()0-9]/,"",d); if (d in byd) { p=byd[d]; if ((p in on) && m ~ /[Mm]ounted|Mounting/ && m !~ /[Uu]nmount/) mou[p]=mou[p] (mou[p]?" | ":"") $2 " " (m ~ / at \//?substr(m,index(m," at /")+4):"") } } }
+      END{ all() }' "$C0F_TMP/drives.log"; } > "$ITEM_OUT/usb-history.tsv"
+  echo "drives-now.tsv: $(($(wc -l < "$_dn") - 1)) disks and partitions; usb-history.tsv: $(($(wc -l < "$ITEM_OUT/usb-history.tsv") - 1)) USB connections; drive-events.tsv: $(($(wc -l < "$ITEM_OUT/drive-events.tsv") - 1)) log lines from $_src sources; remembered-drives.tsv: $(($(wc -l < "$ITEM_OUT/remembered-drives.tsv") - 1)) entries. The history reaches back as far as the logs do; Linux keeps no permanent list of drives. Journal times are UTC."
+  rm -f "${C0F_TMP:?}/drives.log" "${C0F_TMP:?}/drives.lst"; return 0
+}
+snapshots_list() {
+  n=0
+  has snapper && { n=1; { srv snapper --no-dbus list-configs; srv snapper --no-dbus list -a; } > "$ITEM_OUT/snapper.txt" 2>&1; }
+  [ -d /etc/snapper ] && { n=1; cpo "$ITEM_OUT/files" -R /etc/snapper; for f in /.snapshots/*/info.xml /home/.snapshots/*/info.xml; do [ -f "$f" ] && cpo "$ITEM_OUT/files" "$f"; done; }
+  for f in /etc/timeshift/timeshift.json /etc/timeshift.json /etc/default/timeshift-autosnap; do [ -f "$f" ] && { n=1; cpo "$ITEM_OUT/files" "$f"; }; done
+  for d in /timeshift/snapshots /run/timeshift/backup/timeshift/snapshots; do [ -d "$d" ] && { n=1; ls -la --time-style=full-iso "$d" >> "$ITEM_OUT/timeshift.txt" 2>&1; for f in "$d"/*/info.json; do [ -f "$f" ] && cpo "$ITEM_OUT/files" "$f"; done; }; done
+  has zfs && { n=1; srv zfs list -H -p -t snapshot -o name,creation,used,referenced > "$ITEM_OUT/zfs-snapshots.tsv" 2>&1; }
+  has btrfs && awk '$3=="btrfs"{print $2}' /proc/mounts | awk '!s[$0]++' | while IFS= read -r m; do m=$(printf '%b' "$m"); echo "== $m"; srv btrfs subvolume list -s "$m" 2>&1 < /dev/null; done > "$ITEM_OUT/btrfs-snapshots.txt"
+  [ -s "$ITEM_OUT/btrfs-snapshots.txt" ] && n=1
+  rm_empty "$ITEM_OUT"; [ $n = 0 ] && return 12; return 0
 }

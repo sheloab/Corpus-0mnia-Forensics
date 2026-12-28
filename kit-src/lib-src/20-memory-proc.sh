@@ -152,3 +152,89 @@ kthread_check() {
   done
   [ $n = 0 ] && echo "none found"; return 0
 }
+# proc_strings: printable strings of every program that is running, one file per program (not per process), read through /proc/<pid>/exe
+# so a deleted program is covered too. Off by default (process_strings=Y in the answers file): large output.
+proc_strings() {
+  printf 'pid\tname\tprogram\tsha256\tstrings_file\n' > "$ITEM_OUT/index.tsv"; : > "$C0F_TMP/str-seen"; bad=0
+  for p in /proc/[0-9]*; do pid=${p##*/}; is_c0f_pid "$pid" && continue
+    exe=$(readlink "$p/exe" 2>/dev/null) || continue; [ -n "$exe" ] || continue
+    k=$(stat -L -c '%d:%i' "$p/exe" 2>/dev/null) || continue; comm=$(tr '\t\n' '  ' 2>/dev/null < "$p/comm")
+    old=$(awk -F'\t' -v k="$k" '$1==k{print $2"\t"$3; exit}' "$C0F_TMP/str-seen")
+    if [ -z "$old" ]; then
+      space_left_ok 65536 || { sub SKIPPED NO_SPACE "pid $pid"; bad=1; continue; }
+      h=$(sha "$p/exe"); [ -n "$h" ] || { sub FAILED UNREADABLE "pid $pid $exe"; bad=1; continue; }
+      o="$(printf '%s' "$h" | cut -c1-16)_$(safe "$(basename "${exe% (deleted)}")").strings.txt"
+      strings -n 6 "$p/exe" 2>/dev/null | head -c 52428800 > "$ITEM_OUT/$o"; old="$h$TAB$o"; printf '%s\t%s\n' "$k" "$old" >> "$C0F_TMP/str-seen"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$pid" "$comm" "$(printf '%s' "$exe" | tr '\t' ' ')" "$old" >> "$ITEM_OUT/index.tsv"
+  done
+  [ $bad = 1 ] && return 13; return 0
+}
+# memory_map_check: what a program has in its executable memory that does not come from a normal program file. Reads /proc only; no program
+# is stopped. Programs that translate code while running (Java, browsers, Node.js) normally have executable memory without a file.
+memory_map_check() {
+  printf 'pid\tname\tprogram\tfinding\taddress\tsize\tpermissions\tfile\tdetail\n' > "$ITEM_OUT/findings.tsv"; : > "$C0F_TMP/mm-libs"
+  ns1=$(readlink /proc/1/ns/mnt 2>/dev/null); np=0; den=0
+  for p in /proc/[0-9]*; do pid=${p##*/}; is_c0f_pid "$pid" && continue
+    exe=$(readlink "$p/exe" 2>/dev/null) || continue; [ -n "$exe" ] || continue
+    if ! cat "$p/maps" > "$C0F_TMP/mm-maps" 2>/dev/null || [ ! -s "$C0F_TMP/mm-maps" ]; then den=$((den+1)); continue; fi
+    np=$((np+1)); comm=$(tr '\t\n' '  ' 2>/dev/null < "$p/comm"); head3="$pid$TAB$comm$TAB$(printf '%s' "$exe" | tr '\t\n' '  ')"
+    awk 'function hx(s,  i,v){ v=0; for(i=1;i<=length(s);i++) v=v*16+index("0123456789abcdef",substr(s,i,1))-1; return v }
+      substr($2,3,1)=="x" { f=$0; if (NF>5) { sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/,"",f) } else f=""
+        if (f=="[vdso]" || f=="[vsyscall]" || f=="[uprobes]") next
+        split($1,a,"-"); w=substr($2,2,1)=="w"; k=""
+        if (f ~ /^\/memfd:/) k="executable memory file (memfd)"
+        else if (f ~ / \(deleted\)$/) k="executable code of a deleted file"
+        else if (f ~ /^\/(tmp|var\/tmp|dev\/shm|run\/shm)\//) k="executable code from a temporary folder"
+        else if (f=="[stack]" || f=="[heap]") k="executable " substr(f,2,length(f)-2)
+        else if (f=="" || f ~ /^\[/) k=(w ? "writable and executable memory without a file" : "executable memory without a file")
+        else if (w) k="writable and executable program file"
+        if (k!="") { n++; if (n<=200) printf "%s\t0x%s\t%.0f\t%s\t%s\n", k, a[1], hx(a[2])-hx(a[1]), $2, f }
+      } END { if (n>200) printf "%d more findings of this program are not listed\t\t\t\t\n", n-200 }' "$C0F_TMP/mm-maps" > "$C0F_TMP/mm-find" 2>/dev/null
+    c=0
+    while IFS= read -r l; do d=""
+      case "$l" in *"memory without a file$TAB"*) c=$((c+1))
+        if [ $c -le 50 ]; then ad=${l#*"$TAB"}; ad=${ad%%"$TAB"*}
+          m=$(dd if="$p/mem" bs=4096 skip=$((ad / 4096)) count=1 2>/dev/null | od -An -v -tx1 -N 16 2>/dev/null | tr -d ' \n')
+          case "$m" in 7f454c46*) d="PROGRAM FILE (ELF) IN MEMORY WITHOUT A FILE; ";; esac; [ -n "$m" ] && d="${d}first bytes $m"; fi;; esac
+      printf '%s\t%s\t%s\n' "$head3" "$l" "$d" >> "$ITEM_OUT/findings.tsv"
+    done < "$C0F_TMP/mm-find"
+    tr '\0' '\n' 2>/dev/null < "$p/environ" | grep -E '^(LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH)=.' | tr '\t' ' ' | while IFS= read -r l; do printf '%s\tlibrary setting in the environment\t\t\t\t\t%s\n' "$head3" "$l" >> "$ITEM_OUT/findings.tsv"; done
+    # loaded program files, only for programs that see the same file system as the host
+    [ "$(readlink "$p/ns/mnt" 2>/dev/null)" = "$ns1" ] && awk -v p="$pid" 'substr($2,3,1)=="x" && NF>5 { sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/,""); if ($0 ~ /^\// && $0 !~ / \(deleted\)$/ && $0 !~ /^\/memfd:/ && !s[$0]++) print $0 "\t" p }' "$C0F_TMP/mm-maps" >> "$C0F_TMP/mm-libs"
+  done
+  pkg_index
+  if [ -s "$C0F_TMP/pkgfiles.idx" ] && [ -s "$C0F_TMP/mm-libs" ]; then
+    printf 'file\tprograms_using_it\tfirst_pids\tsize\tmode\towner\tmodified\tsha256\ttype\n' > "$ITEM_OUT/loaded-files-without-package.tsv"
+    awk -F'\t' 'NR==FNR{own[$1]=1; next} { f=$1; if (f in own) next; if (("/usr" f) in own) next; g=f; if (sub(/^\/usr/,"",g) && (g in own)) next; n[f]++; if (n[f]<=5) q[f]=q[f] (n[f]>1 ? " " : "") $2 } END { for (f in n) print f "\t" n[f] "\t" q[f] }' \
+      "$C0F_TMP/pkgfiles.idx" "$C0F_TMP/mm-libs" | LC_ALL=C sort | while IFS="$TAB" read -r f n q; do
+      # a path that reaches the package file through another link is not unpackaged
+      r=$(readlink -f "$f" 2>/dev/null); [ -n "$r" ] && [ "$r" != "$f" ] && pkg_owner "$r" >/dev/null && continue
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$n" "$q" "$(stat -c "%s$TAB%A$TAB%U$TAB%y" "$f" 2>/dev/null || printf '\t\t\t')" "$(sha "$f")" "$(file -m "$C0F_MAGIC" -b "$f" 2>/dev/null | cut -c1-120 | tr '\t' ' ')"
+    done >> "$ITEM_OUT/loaded-files-without-package.tsv"
+  else sub SKIPPED NOT_APPLICABLE "no package database: the owner of loaded files cannot be decided"; fi
+  echo "$np programs checked, $den not readable"
+  [ $np = 0 ] && return 14; return 0
+}
+# running_program_details: type, needed libraries, sections, imported names and entropy of every running program (one entry per file)
+running_program_details() {
+  printf 'program\tpid\tsha256\tsize\ttype\tentropy_first_mb\tpacker_mark\tneeded_libraries\tlibrary_search_path\timported_names\tdetail_file\n' > "$ITEM_OUT/index.tsv"
+  : > "$C0F_TMP/rp-seen"; n=0; has readelf && re=1 || { re=0; sub SKIPPED NOT_FOUND "readelf is not on this server: sections, libraries and imported names are left out"; }
+  for p in /proc/[0-9]*; do pid=${p##*/}; is_c0f_pid "$pid" && continue
+    exe=$(readlink "$p/exe" 2>/dev/null) || continue; [ -n "$exe" ] || continue
+    k=$(stat -L -c '%d:%i' "$p/exe" 2>/dev/null) || continue; grep -qxF "$k" "$C0F_TMP/rp-seen" && continue; echo "$k" >> "$C0F_TMP/rp-seen"
+    h=$(sha "$p/exe"); [ -n "$h" ] || { sub FAILED UNREADABLE "pid $pid $exe"; continue; }
+    ty=$(file -L -m "$C0F_MAGIC" -b "$p/exe" 2>/dev/null | cut -c1-200 | tr '\t' ' '); sz=$(stat -L -c %s "$p/exe" 2>/dev/null)
+    en=$(head -c 1048576 "$p/exe" 2>/dev/null | od -An -v -tu1 | awk '{for(i=1;i<=NF;i++)c[$i]++; t+=NF} END{e=0; for(i in c){q=c[i]/t; e-=q*log(q)/log(2)} if(t) printf "%.2f",e}')
+    pk=""; head -c 4096 "$p/exe" 2>/dev/null | grep -qa 'UPX!' && pk=UPX
+    nl=""; rp=""; im=""; df=""
+    if [ $re = 1 ]; then df="$(printf '%s' "$h" | cut -c1-16)_$(safe "$(basename "${exe% (deleted)}")").readelf.txt"
+      # the program is given to readelf as a normal file name; a deleted program is read through /proc
+      srv readelf -W -h -l -S -d "$p/exe" > "$ITEM_OUT/$df" 2>&1; srv readelf -W --dyn-syms "$p/exe" > "$C0F_TMP/rp-sym" 2>/dev/null
+      { echo; cat "$C0F_TMP/rp-sym"; } >> "$ITEM_OUT/$df"
+      nl=$(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' "$ITEM_OUT/$df" | tr '\n' ' '); rp=$(sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\].*/\2/p' "$ITEM_OUT/$df" | tr '\n' ' ')
+      im=$(awk '$7=="UND" && $8!="" {n++} END{print n+0}' "$C0F_TMP/rp-sym"); fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(printf '%s' "$exe" | tr '\t\n' '  ')" "$pid" "$h" "$sz" "$ty" "$en" "$pk" "$nl" "$rp" "$im" "$df" >> "$ITEM_OUT/index.tsv"; n=$((n+1))
+  done
+  [ $n = 0 ] && return 14; return 0
+}

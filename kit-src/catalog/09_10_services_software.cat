@@ -157,6 +157,15 @@ empty: Caches are often cleaned.
 value: Proof of a package that was installed and later removed; original files of tampered packages.
 ref: draft-14.12
 
+[D10-011] FUNC server 600
+cmd: pending_updates
+out: pending-updates
+purpose: Updates and security fixes that are not installed, from the package lists already on the server (nothing is downloaded); restart needed; live patches.
+expect: One file per package manager.
+empty: Not applicable without a package manager.
+value: Known weaknesses that were open.
+ref: draft-13.5
+
 @phase 2450
 [D10-020] FUNC mixed 7200
 cmd: package_integrity

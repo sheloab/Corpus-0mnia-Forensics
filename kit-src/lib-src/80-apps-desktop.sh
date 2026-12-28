@@ -109,10 +109,10 @@ x11_screenshots() { x11_each screenshot; }
 browser_artifacts() {
   each_home | while IFS="$TAB" read -r u id h s; do
     for prof in "$h"/.mozilla/firefox/*/ "$h"/snap/firefox/common/.mozilla/firefox/*/ "$h"/.var/app/org.mozilla.firefox/.mozilla/firefox/*/; do [ -d "$prof" ] || continue
-      for f in places.sqlite places.sqlite-wal cookies.sqlite cookies.sqlite-wal formhistory.sqlite downloads.sqlite logins.json key4.db key3.db extensions.json addons.json sessionstore.jsonlz4 sessionstore-backups prefs.js handlers.json permissions.sqlite favicons.sqlite; do [ -e "$prof$f" ] && echo "$prof$f"; done; done
+      for f in places.sqlite places.sqlite-wal cookies.sqlite cookies.sqlite-wal formhistory.sqlite formhistory.sqlite-wal downloads.sqlite logins.json key4.db key3.db extensions.json addons.json sessionstore.jsonlz4 sessionstore-backups prefs.js handlers.json permissions.sqlite favicons.sqlite favicons.sqlite-wal; do [ -e "$prof$f" ] && echo "$prof$f"; done; done
     for base in .config/google-chrome .config/chromium .config/BraveSoftware/Brave-Browser .config/microsoft-edge .config/opera .config/vivaldi snap/chromium/common/chromium; do
       for prof in "$h/$base"/Default/ "$h/$base"/Profile*/; do [ -d "$prof" ] || continue
-        for f in History History-journal Cookies Network/Cookies "Login Data" "Web Data" Bookmarks Preferences "Secure Preferences" "Top Sites" Shortcuts "Visited Links" "Last Session" "Current Session" Sessions "Extension State" Extensions; do
+        for f in History History-journal History-wal Cookies Cookies-journal Cookies-wal Network/Cookies Network/Cookies-journal Network/Cookies-wal "Login Data" "Login Data-journal" "Login Data-wal" "Login Data For Account" "Login Data For Account-journal" "Login Data For Account-wal" "Web Data" "Web Data-journal" "Web Data-wal" Bookmarks Preferences "Secure Preferences" "Top Sites" Shortcuts "Visited Links" "Last Session" "Current Session" Sessions "Extension State" Extensions; do
           [ -e "$prof$f" ] && { [ "$f" = Extensions ] && ls -la "$prof$f" > /dev/null 2>&1; echo "$prof$f"; }; done; done
       [ -f "$h/$base/Local State" ] && echo "$h/$base/Local State"
     done
@@ -128,4 +128,211 @@ desktop_user_artifacts() {
   done > "$C0F_TMP/desk"
   [ -s "$C0F_TMP/desk" ] || return 10
   c0f-copy -M "$ITEM_META" -o "$ITEM_OUT" -e "$C0F_EXCL" -R -L "$C0F_TMP/desk" 2>>"$C0F_TMP/copy-stderr.log"; return 0
+}
+# user_files: Desktop, Downloads, Documents of every account and the shared temp folders: hashes, type, owner and the download
+# address that browsers store in extended attributes. Files are listed, not copied. Runs after the timeline: hashing can change access times.
+user_file_dirs() {
+  each_home | while IFS="$TAB" read -r u id h s; do
+    for d in Desktop Downloads Documents; do [ -d "$h/$d" ] && [ ! -L "$h/$d" ] && echo "$h/$d"; done
+    [ -f "$h/.config/user-dirs.dirs" ] && sed -nE 's/^XDG_(DESKTOP|DOWNLOAD|DOCUMENTS)_DIR="\$HOME\/(.*)"$/\2/p' "$h/.config/user-dirs.dirs" 2>/dev/null | while IFS= read -r d; do [ -n "$d" ] && [ -d "$h/$d" ] && [ ! -L "$h/$d" ] && echo "$h/${d%/}"; done
+  done
+  for d in /tmp /var/tmp /dev/shm; do [ -d "$d" ] && [ ! -L "$d" ] && echo "$d"; done
+}
+user_files() {
+  printf 'path\tsize\tmodified\tchanged\towner\tmode\ttype\tsha256\tmd5\tdownload_url\treferrer_url\tnote\n'
+  user_file_dirs | awk '!seen[$0]++' > "$C0F_TMP/uf-dirs"; n=0; : > "$C0F_TMP/uf-list"
+  while IFS= read -r d; do
+    case "$(stat -f -c %T "$d" 2>/dev/null)" in nfs*|cifs|smb*|fuse*|9p|afs|ceph) sub SKIPPED NETWORK_FS "$d"; continue;; esac
+    find "$d" -xdev \( -path "$C0F_KITDIR" -o -path "$C0F_OUTDIR" -o -path "$C0F_EXCL" -o -path "$C0F_TMP" \) -prune -o -type f -print 2>/dev/null
+  done < "$C0F_TMP/uf-dirs" | awk '!seen[$0]++' | head -n 50001 > "$C0F_TMP/uf-list"
+  while IFS= read -r f; do
+    n=$((n+1)); [ $n -gt 50000 ] && { sub SKIPPED LIMIT "more than 50000 files: the rest is not listed"; break; }
+    m=$(stat -c "%s$TAB%y$TAB%z$TAB%U$TAB%A" "$f" 2>/dev/null) || continue
+    sz=${m%%"$TAB"*}; h1=""; h2=""; ty=""; ur=""; rf=""; note=""
+    if [ "$sz" -gt 1073741824 ]; then note="larger than 1 GB: not hashed"
+    elif [ -r "$f" ]; then h1=$(sha "$f"); h2=$(md5sum "$f" 2>/dev/null | cut -c1-32); ty=$(file -b -m "$C0F_MAGIC" "$f" 2>/dev/null | cut -c1-80 | tr '\t\n' '  ')
+    else note="not readable"; fi
+    xa=$(getfattr -h -d -m '^user\.xdg\.' "$f" 2>/dev/null)
+    [ -n "$xa" ] && { ur=$(printf '%s\n' "$xa" | sed -n 's/^user\.xdg\.origin\.url="\(.*\)"$/\1/p' | tr '\t' ' '); rf=$(printf '%s\n' "$xa" | sed -n 's/^user\.xdg\.referrer\.url="\(.*\)"$/\1/p' | tr '\t' ' '); }
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(printf '%s' "$f" | tr '\t' ' ')" "$m" "$ty" "$h1" "$h2" "$ur" "$rf" "$note"
+  done < "$C0F_TMP/uf-list"
+  [ $n -gt 0 ] && return 0; return 10
+}
+# list_app_paths LISTFILE < relative paths, one per line, shell patterns allowed: adds every existing match in every home folder
+list_app_paths() {
+  while IFS= read -r _pt; do [ -n "$_pt" ] && printf '%s\n' "$_pt"; done > "$C0F_TMP/app-pat"
+  each_home | while IFS="$TAB" read -r u id h s; do
+    while IFS= read -r _pt; do
+      # the home folder is quoted, the pattern is not; names with spaces survive because the field separator is empty
+      ( IFS=; for _f in "$h"/$_pt; do [ -e "$_f" ] && printf '%s\n' "$_f"; done )
+    done < "$C0F_TMP/app-pat"
+  done | awk '!seen[$0]++' >> "$1"
+}
+copy_app_list() { [ -s "$1" ] || return 10; c0f-copy -M "$ITEM_META" -o "$ITEM_OUT" -e "$C0F_EXCL" -e "$C0F_KITDIR" -s 524288000 -R -L "$1" 2>>"$C0F_TMP/copy-stderr.log"; return 0; }
+chat_app_data() {
+  : > "$C0F_TMP/chat"
+  list_app_paths "$C0F_TMP/chat" <<'PATHS'
+.config/Slack/IndexedDB
+.config/Slack/Local Storage
+.config/Slack/storage
+.var/app/com.slack.Slack/config/Slack/IndexedDB
+.var/app/com.slack.Slack/config/Slack/Local Storage
+.var/app/com.slack.Slack/config/Slack/logs
+snap/slack/current/.config/Slack/IndexedDB
+snap/slack/current/.config/Slack/Local Storage
+snap/slack/current/.config/Slack/logs
+.config/Microsoft/Microsoft Teams/IndexedDB
+.config/Microsoft/Microsoft Teams/Local Storage
+.config/teams-for-linux/Partitions/*/IndexedDB
+.config/teams-for-linux/Partitions/*/Local Storage
+.config/discord/IndexedDB
+.config/discord/logs
+.var/app/com.discordapp.Discord/config/discord/Local Storage
+snap/discord/current/.config/discord/Local Storage
+.config/Signal/config.json
+.config/Signal/sql
+.config/Signal/attachments.noindex
+.var/app/org.signal.Signal/config/Signal/config.json
+.var/app/org.signal.Signal/config/Signal/sql
+.local/share/TelegramDesktop/log.txt
+.local/share/TelegramDesktop/tdata/key_datas
+.local/share/TelegramDesktop/tdata/D877F783D5D3EF8C
+.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/key_datas
+.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/D877F783D5D3EF8C
+snap/telegram-desktop/current/.local/share/TelegramDesktop/tdata/key_datas
+Downloads/Telegram Desktop
+.config/skypeforlinux/IndexedDB
+.config/skypeforlinux/Local Storage
+.config/skypeforlinux/logs
+snap/skype/common/.config/skypeforlinux/IndexedDB
+snap/skype/common/.config/skypeforlinux/Local Storage
+.Skype/*/main.db
+.ViberPC/config.db
+.ViberPC/*/viber.db
+.zoom/logs
+.zoom/data
+.config/zoomus.conf
+.config/Session/sql
+.config/Session/config.json
+.config/Session/logs
+.config/Element/IndexedDB
+.config/Element/logs
+.config/whatsapp-for-linux
+.config/whatsdesk/IndexedDB
+.purple/logs
+.purple/accounts.xml
+.config/hexchat/logs
+.config/hexchat/servlist.conf
+.weechat/logs
+.local/share/weechat/logs
+.irssi/config
+irclogs
+PATHS
+  copy_app_list "$C0F_TMP/chat"
+}
+cloud_storage_clients() {
+  : > "$C0F_TMP/cloud"
+  list_app_paths "$C0F_TMP/cloud" <<'PATHS'
+.dropbox/info.json
+.dropbox/host.db
+.dropbox/host.dbx
+.dropbox/instance1
+.dropbox/instance_db
+.dropbox/logs
+.config/Nextcloud
+.local/share/Nextcloud
+.config/ownCloud
+.local/share/ownCloud
+.local/share/data/Mega Limited/MEGAsync/logs
+.local/share/data/Mega Limited/MEGAsync/*.db
+.local/share/data/Mega Limited/MEGAsync/*.cfg
+.config/Insync/*.db
+.config/Insync/logs
+.config/Insync/data
+.config/onedrive
+.local/state/onedrive
+.cache/abraunegg/onedrive
+.pcloud
+.config/syncthing/config.xml
+.config/syncthing/index-*
+.local/state/syncthing
+.config/google-drive-ocamlfuse
+.gdfuse/*/config
+.gdfuse/*/state
+.gdfuse/*/cache/cache.db
+.gdfuse/*/gdfuse.log
+.config/FreeFileSync
+.config/Seafile
+.ccnet/seafile.ini
+.ccnet/logs
+.config/tresorit
+.SynologyDrive/log
+.SynologyDrive/data/db
+.config/megacmd
+.megaCmd/*.log
+.megaCmd/*.db
+PATHS
+  for f in /var/log/onedrive /var/lib/syncthing/.config/syncthing/config.xml; do [ -e "$f" ] && echo "$f" >> "$C0F_TMP/cloud"; done
+  ps -eo pid,user:32,lstart,args -ww | grep -iE 'dropbox|nextcloud|owncloud|megasync|mega-cmd|insync|onedrive|pcloud|syncthing|google-drive-ocamlfuse|seaf-daemon|seafile|rclone|cloud-drive' | grep -v ' grep ' > "$ITEM_OUT/running.txt"; rm_empty "$ITEM_OUT"
+  copy_app_list "$C0F_TMP/cloud"; r=$?; [ -s "$ITEM_OUT/running.txt" ] && return 0; return $r
+}
+network_scanner_files() {
+  : > "$C0F_TMP/scan"
+  list_app_paths "$C0F_TMP/scan" <<'PATHS'
+.zenmap
+.nmap
+.ipscan
+.java/.userPrefs/ipscan
+paused.conf
+.masscan
+.config/rustscan
+.rustscan.toml
+.config/naabu
+.config/nuclei
+.config/subfinder
+.config/amass
+.cme/logs
+.nxc/logs
+.nxc/workspaces
+.sqlmap
+.local/share/sqlmap
+.msf4/history
+.msf4/logs
+.msf4/loot
+PATHS
+  # scan results left in home and temp folders: recognised by their content, not only by the name
+  { each_home | cut -f3; printf '%s\n' /tmp /var/tmp /dev/shm /opt /srv; } | awk '!seen[$0]++' | while IFS= read -r d; do [ -d "$d" ] && [ ! -L "$d" ] || continue
+    find "$d" -xdev -maxdepth 4 \( -path "$C0F_KITDIR" -o -path "$C0F_OUTDIR" -o -path "$C0F_EXCL" \) -prune -o -type f -size -51200k \( -name '*.nmap' -o -name '*.gnmap' -o -name '*nmap*' -o -name '*masscan*' -o -name '*scan*.xml' -o -name '*scan*.txt' -o -name 'paused.conf' \) -print 2>/dev/null
+  done | awk '!seen[$0]++' | head -n 5000 | while IFS= read -r f; do head -c 4096 "$f" 2>/dev/null | grep -qaiE '^# nmap |<!DOCTYPE nmaprun>|<nmaprun|^#masscan|scanner="masscan"|^Starting Nmap|Nmap scan report for|^resume-index' && echo "$f"; done >> "$C0F_TMP/scan"
+  copy_app_list "$C0F_TMP/scan"
+}
+other_app_data() {
+  : > "$C0F_TMP/oapp"
+  list_app_paths "$C0F_TMP/oapp" <<'PATHS'
+.steam/steam/config/*.vdf
+.steam/steam/logs
+.local/share/Steam/config/*.vdf
+.local/share/Steam/logs
+.config/vlc/vlc-qt-interface.conf
+.config/vlc/vlcrc
+.local/share/vlc/ml.xspf
+snap/vlc/common/vlc-qt-interface.conf
+.aspera/connect/var/log
+.aspera/connect/etc
+.config/transmission/torrents
+.config/transmission/resume
+.config/qBittorrent
+.local/share/qBittorrent/BT_backup
+.local/share/qBittorrent/logs
+.config/deluge
+PATHS
+  copy_app_list "$C0F_TMP/oapp"
+}
+# temp_files_copy: /tmp and /var/tmp when they are on disk (RAM-backed ones are copied by tmpfs_copy); at most 500 MB per file
+temp_files_copy() {
+  n=0
+  for d in /tmp /var/tmp; do [ -d "$d" ] && [ ! -L "$d" ] || continue
+    case "$(stat -f -c %T "$d" 2>/dev/null)" in tmpfs|ramfs) continue;; esac
+    cpo "$ITEM_OUT" -R -x -s 524288000 -e "$C0F_OUTDIR" -e "$C0F_TMP" "$d"; n=1; done
+  [ $n = 0 ] && return 12; return 0
 }

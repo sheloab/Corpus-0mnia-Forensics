@@ -18,6 +18,27 @@ write_custody_files() {
     FILENAME==ARGV[1] { if ($8=="FAILED"||$8=="TIMEOUT"||$8=="DENIED") print $1,$2,$3,q($6),$8,$9,$10,$13,q($16); next }
     FILENAME==ARGV[2] { s=$2; if (s!="OK" && s!="EMPTY" && s!="CHANGED_DURING_COPY" && s!="NOT_FOUND" && s !~ /^SKIPPED/) print "-",$1,"-",q(un($3)),s,s,"-","-",q($21); next }
     FILENAME==ARGV[3] { if ($2=="FAILED"||$2=="DENIED"||$2=="TIMEOUT") print "-",$1,"-",q($4),$2,$3,"-","-","" }' "$I" "$W/copies.tsv" "$W/subs.tsv" > "$C/failures.csv"
+  # 3b. errors.csv: every failure again, with the likely cause and how to fix it (plain knowledge; the original text is kept)
+  awk 'NR==1 {print "item,what_and_error,likely_cause,how_to_fix"; next}
+    function hit(re) { return l ~ re }
+    { l=tolower($0); id=$0; sub(/^[^,]*,/,"",id); sub(/,.*/,"",id); c=""; f=""
+      if (hit("no_space|no space left")) { c="the output filesystem is full or below the reserve"; f="use an output folder on larger external media and run C0F again" }
+      else if (hit("xfs_metadump|e2image|debugfs|dumpe2fs")) { c="the filesystem is mounted read-write: the tool refuses to copy its metadata"; f="normal on a running system; for the metadata make a disk image offline or from a snapshot" }
+      else if (hit("interrupted")) { c="Ctrl+C was pressed and confirmed"; f="run C0F again to collect the rest" }
+      else if (hit("lockdown|avml|/proc/kcore|/dev/crash")) { c="the kernel does not allow reading memory (Secure Boot lockdown) or the platform is not supported"; f="take the memory from the hypervisor or cloud snapshot; everything else is still collected" }
+      else if (hit("input/output error|eio")) { c="bad disk sector, failing disk or a dead network mount"; f="check dmesg and the disk health; image the disk before it gets worse" }
+      else if (hit("stale file handle|transport endpoint")) { c="a network or FUSE mount is gone"; f="check the mount (NFS/SMB/FUSE); collect that data on the file server" }
+      else if (hit("server_tool_crashed|tool_crashed|crashed:")) { c="a program of this server crashed: damaged or replaced binary, missing library, or a CPU mismatch"; f="treat the program as evidence: compare its hash with the package (rpm -V / debsums) on a trusted system" }
+      else if (hit("blocked_by_policy")) { c="the program may not run: noexec mount, SELinux/AppArmor, fapolicyd or EDR"; f="run C0F from a folder without noexec; check audit.log and the EDR console" }
+      else if (hit("permission.denied|operation not permitted|permission_denied|denied")) { c="no root rights, or SELinux/AppArmor/EDR/immutable protection blocked the read"; f="run as root (sudo ./c0f); check audit.log for AVC denials and the EDR console" }
+      else if (hit("access denied for user|authentication failed|login")) { c="wrong database user or password, or the login is not allowed from this host"; f="check the login with the DBA and run again" }
+      else if (hit("can.t connect|connection refused|cannot connect|could not connect")) { c="the service is not running or listens somewhere else"; f="check that the service runs; its files on disk are collected anyway" }
+      else if (hit("expected_but_missing|cmd_missing|command not found")) { c="a program that belongs to this system is missing: minimal install, or it was removed"; f="check the package database; a missing standard tool can be a sign of tampering" }
+      else if (hit("timeout|limit ")) { c="the item needed longer than its safety limit (busy system, very many files, or a hung mount)"; f="run again when the system is less busy; see the still-working lines in collector.log" }
+      else if (hit("file name too long|enametoolong")) { c="the output path is too long"; f="use a short output folder such as /mnt/usb/c0f" }
+      else if (hit("read-only file system")) { c="the output folder is on a read-only filesystem"; f="choose another output folder" }
+      else { c="not in the list of known causes: read the error text and the lines before it in collector.log"; f="run again with --debug and look at the DEBUG lines of this item" }
+      r=$0; gsub(/"/,"\"\"",r); printf "%s,\"%s\",\"%s\",\"%s\"\n", id, r, c, f }' "$C/failures.csv" > "$C/errors.csv"
   awk -F'\t' -v OFS=, 'function un(s,  o,i,c,d){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\\" && i<length(s)){d=substr(s,++i,1); o=o (d=="t"?"\t":(d=="n"?"\n":d))} else o=o c} return o} function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
     FILENAME==ARGV[1] && FNR==1 {print "item_id,domain,searched_path_or_command,status,reason,detail"; next}
     FILENAME==ARGV[1] { if ($8=="NOT FOUND"||$8=="SKIPPED"||$8=="EMPTY") print $2,$3,q($6),$8,$9,q($16); next }

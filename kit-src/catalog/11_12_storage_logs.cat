@@ -224,6 +224,44 @@ empty: Not installed on many servers.
 value: Names of files that existed at index time but are deleted now.
 ref: draft-14.6
 
+[D11-016] CMD server 60
+cmd: srv lsscsi -g -s 2>&1; echo; srv lsscsi -t 2>&1
+out: lsscsi.txt
+req: has lsscsi
+purpose: SCSI, SATA, NVMe and USB disks as the kernel sees them, with transport.
+expect: One line per device.
+empty: Only when lsscsi is installed on the server.
+value: Added or unusual disks.
+ref: UAC:lsscsi
+
+[D11-017] CMD server 300
+cmd: srv hwinfo --short 2>&1
+out: hwinfo.txt
+req: has hwinfo
+purpose: Hardware summary.
+expect: Device list by class.
+empty: Only when hwinfo is installed on the server.
+value: Added hardware.
+ref: UAC:hwinfo
+
+[D11-018] FUNC mixed 300
+cmd: snapshots_list
+out: snapshots
+purpose: Snapshots: snapper, Timeshift, ZFS, btrfs (LVM snapshots are in D11-006). Listed, content not copied.
+expect: One file per tool.
+empty: Not applicable without a snapshot tool.
+value: State of the system before an incident.
+ref: draft-26.2
+
+[D11-019] FUNC mixed 900
+cmd: drives_history
+out: drives
+purpose: Drives: every disk and partition attached now with bus, model, serial, label and mount point; USB connections with connect and disconnect times from the logs; network and removable drives that settings, user files and shell history remember.
+expect: drives-now.tsv, usb-history.tsv, drive-events.tsv, remembered-drives.tsv, network-and-other-mounts.tsv.
+empty: usb-history.tsv has no rows on most servers and virtual machines.
+value: Data copied to a USB disk or a network share, malware brought in on a USB disk, disks that were removed before the collection.
+ref: man:udev(7); man:journalctl(1)
+
 @phase 2500
 [D11-020] FUNC kit 14400
 cmd: fs_timeline

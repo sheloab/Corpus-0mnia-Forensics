@@ -240,7 +240,7 @@ db_forensic_files() {
 }
 # live read-only queries: sessions, accounts, privileges, settings. No table contents, no password hashes.
 # The login is typed at the start (or given as environment variables in an unattended run); it is never written to a file or the log.
-# a running database container of the given kind (mysql|pg): its name goes to DBC_NAME. Used when the host has no client program.
+# a running database container of the given kind (mysql|pg): its name goes to DBC_NAME. Used when the host lacks a client program.
 db_ctr_find() {
   ctr_engine || return 1
   case "$1" in mysql) _re='mysql|mariadb|percona';; *) _re='postgres|postgis|timescale';; esac

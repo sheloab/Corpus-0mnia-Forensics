@@ -58,6 +58,17 @@ value: Earlier detections and a baseline of file hashes to compare against now.
 sensitive: yes
 ref: draft-14.8
 
+[D22-003] FUNC server 600
+cmd: osquery_queries
+out: osquery
+req: has osqueryi
+purpose: Read-only questions to osquery when it is installed: processes, sockets, listening ports, users, logins, SSH keys, shell history, cron, start-up items, systemd units, kernel modules, SUID programs, mounts.
+expect: osquery/<question>.json.
+empty: Skipped when osquery is not installed.
+value: A second, independent view of the system to compare with the kit's own results.
+sensitive: yes
+ref: UAC:osquery
+
 @phase 2100
 [D23-001] CMD kit 30
 cmd: echo "tainted=$(cat /proc/sys/kernel/tainted)"; echo "modules_disabled=$(cat /proc/sys/kernel/modules_disabled 2>/dev/null)"; echo "lockdown=$(cat /sys/kernel/security/lockdown 2>/dev/null)"; echo "kptr_restrict=$(cat /proc/sys/kernel/kptr_restrict)"; echo "unprivileged_bpf_disabled=$(cat /proc/sys/kernel/unprivileged_bpf_disabled 2>/dev/null)"; ls /sys/firmware/efi >/dev/null 2>&1 && echo uefi=yes || echo uefi=no; for f in /sys/firmware/efi/efivars/SecureBoot-*; do [ -f "$f" ] && echo "secureboot=$(od -An -t u1 -j 4 -N 1 "$f" | tr -d ' ')"; done; cat /sys/kernel/security/ima/policy 2>/dev/null | head -n 50; ls /sys/kernel/security 2>/dev/null

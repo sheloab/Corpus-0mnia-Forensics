@@ -40,20 +40,25 @@ Verify the kit only (nothing is collected)
   --verify | --self-test          check the signature and every file of the kit, test the kit tools,
                                   write kit_verify_report.log (host, IP, date, time), then exit
 Other
+  --debug                         more detail in the log, and a second copy of it next to the archive
+                                  (not encrypted: it holds user names and paths)
   --version, --help
+
+During the collection Ctrl+C asks whether to stop; what was collected so far is kept.
 USAGE
 }
 
 OPT_YES=0; OPT_OUT=""; OPT_WORK=""; OPT_CASE=""; OPT_EXAMINER=""; OPT_INCIDENT=""; OPT_SINCE=30; OPT_PW=""; OPT_PWPROMPT=0
 OPT_PCAPSEC=60; OPT_KUBECONFIG=""; OPT_DRY=0; OPT_SELFTEST=0; OPT_FORCE=""; OPT_KEEP=0; OPT_NOBANNER=0; OPT_TFACTOR=1; OPT_TPROMPT=0
-OPT_UNATT=0; OPT_CONF=""
+OPT_UNATT=0; OPT_CONF=""; OPT_DEBUG=0
 C0F_OPT_RAM=1; C0F_OPT_SWAP=1; C0F_OPT_PCAP=1; C0F_OPT_TIMELINE=1; C0F_OPT_E2IMAGE=1; C0F_OPT_CEXPORT=0
-C0F_OPT_DBBINLOG=1; C0F_OPT_DBWAL=1; C0F_OPT_DBDATA=1; C0F_OPT_PDUMP=1; C0F_OPT_SCREENSHOT=1; C0F_OPT_CLIPBOARD=1; C0F_OPT_DBFORENSIC=0
+C0F_OPT_DBBINLOG=1; C0F_OPT_DBWAL=1; C0F_OPT_DBDATA=1; C0F_OPT_PDUMP=1; C0F_OPT_PSTRINGS=0; C0F_OPT_TEMP=1; C0F_OPT_SCREENSHOT=1; C0F_OPT_CLIPBOARD=1; C0F_OPT_DBFORENSIC=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) ARCH=$2; shift;;
     --unattended) OPT_UNATT=1; case "${2:-}" in ''|--*) ;; *) OPT_CONF=$2; shift;; esac;;
     --verify|--self-test) OPT_SELFTEST=1;;
+    --debug) OPT_DEBUG=1;;
     --version) echo "C0F $C0F_VERSION"; exit 0;;
     -h|--help) usage; exit 0;;
     *) echo "[C0F] unknown option: $1 (see --help). Every choice is a question now; for no questions use --unattended." >&2; exit 2;;
@@ -91,6 +96,8 @@ read_conf() {
       db_wal) yn db_wal C0F_OPT_DBWAL 1 0;;
       db_data) yn db_data C0F_OPT_DBDATA 1 0;;
       process_dumps) yn process_dumps C0F_OPT_PDUMP 1 0;;
+      temp_files) yn temp_files C0F_OPT_TEMP 1 0;;
+      process_strings) yn process_strings C0F_OPT_PSTRINGS 1 0;;
       screenshot) yn screenshot C0F_OPT_SCREENSHOT 1 0;;
       clipboard) yn clipboard C0F_OPT_CLIPBOARD 1 0;;
       keep_work) yn keep_work OPT_KEEP 1 0;;
@@ -135,9 +142,18 @@ EARLY=""
 utc() { date -u +%Y-%m-%dT%H:%M:%S.%NZ 2>/dev/null || "$BB" date -u +%Y-%m-%dT%H:%M:%SZ; }
 ns()  { date +%s%N 2>/dev/null || echo "$(( $("$BB" date +%s) * 1000000000 ))"; }
 log() { if [ -n "$C0F_LOG" ]; then printf '%s %s\n' "$(utc)" "$*" >> "$C0F_LOG"; else EARLY="$EARLY$(utc) $*$NL"; fi; }
-say() { printf '[C0F] %s\n' "$*"; log "$*"; }
-warn() { printf '[C0F] WARN %s\n' "$*"; log "WARN $*"; C0F_WARNINGS=$((C0F_WARNINGS+1)); }
+dbg() { [ "$OPT_DEBUG" = 1 ] && log "DEBUG $*"; return 0; }
+# live line: refreshed in place while an item runs (terminal only); cleared before any other output
+LIVE=0; OUT_TTY=0; C_G=""; C_R=""; C_0=""; ESC=$(printf '\033')
+if [ -t 1 ]; then case "${TERM:-dumb}" in dumb|unknown) ;; *) OUT_TTY=1; C_G="$ESC[1;32m"; C_R="$ESC[1;31m"; C_0="$ESC[0m";; esac; fi
+live_clear() { [ "$LIVE" = 1 ] && printf '\r%s[K' "$ESC"; LIVE=0; return 0; }
+live_line() { [ "$OUT_TTY" = 1 ] && { printf '\r%s[K%s' "$ESC" "$(printf '%s' "$1" | "$BB" cut -c1-$((LIVE_W - 1)))"; LIVE=1; }; return 0; }
+say() { live_clear; printf '[C0F] %s\n' "$*"; log "$*"; }
+warn() { live_clear; printf '[C0F] WARN %s\n' "$*"; log "WARN $*"; C0F_WARNINGS=$((C0F_WARNINGS+1)); }
 die() { printf '[C0F] ERROR %s\n' "$1" >&2; log "ERROR $1"; exit "${2:-2}"; }
+# Ctrl+C before the collection starts: leave cleanly, nothing is collected and nothing is left behind
+cancel_run() { trap '' INT TERM; "$BB" stty echo 2>/dev/null; echo; say "Cancelled: nothing collected."
+  [ -n "${WORKBASE:-}" ] && [ -n "${LOCKF:-}" ] && { rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; }; exit 2; }
 ask() { # ask "question" default -> REPLY
   printf '%s' "$1" ; REPLY=""
   if [ -t 0 ]; then read -r REPLY || REPLY=""; fi
@@ -399,6 +415,7 @@ ask_t() { # ask_t seconds "prompt" default -> REPLY (default when no answer in t
   [ -z "$REPLY" ] && REPLY=$3; return 0; }
 MEMKB=$("$BB" awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null); MEMKB=${MEMKB:-0}
 gb() { "$BB" awk -v k="$1" 'BEGIN{printf "%.1f", k/1048576}'; }
+trap cancel_run INT TERM
 if [ "$OPT_UNATT" = 0 ] && [ "$OPT_DRY" = 0 ]; then
   [ -t 0 ] || echo "[C0F] No terminal to answer questions: the defaults are used. For a run without questions use: --unattended"
   echo
@@ -503,7 +520,7 @@ PATH="$BIN:$APPLETS:$LIB"; export PATH
 export HOME="$T/home" XDG_CACHE_HOME="$T/home/.cache" XDG_CONFIG_HOME="$T/home/.config" KUBECACHEDIR="$T/home/.kube/cache" DOCKER_CONFIG="$T/home/.docker"
 export PAGER=cat SYSTEMD_PAGER=cat SYSTEMD_COLORS=0 SYSTEMD_LESS="" TERM=dumb
 export OUT_EXTERNAL C0F_OUT="$OUTROOT" C0F_TMP="$T" C0F_EXCL="$WORKBASE" C0F_OUTDIR="$OUTDIR" C0F_SINCE="$OPT_SINCE" C0F_PCAPSEC="$OPT_PCAPSEC" C0F_KUBECONFIG="$OPT_KUBECONFIG" C0F_KITDIR="$KIT" C0F_MAINPID=$$
-export C0F_OPT_RAM C0F_OPT_SWAP C0F_OPT_PCAP C0F_OPT_TIMELINE C0F_OPT_E2IMAGE C0F_OPT_CEXPORT C0F_OPT_DBBINLOG C0F_OPT_DBWAL C0F_OPT_DBDATA C0F_OPT_PDUMP C0F_OPT_SCREENSHOT C0F_OPT_CLIPBOARD C0F_OPT_DBFORENSIC
+export C0F_OPT_RAM C0F_OPT_SWAP C0F_OPT_PCAP C0F_OPT_TIMELINE C0F_OPT_E2IMAGE C0F_OPT_CEXPORT C0F_OPT_DBBINLOG C0F_OPT_DBWAL C0F_OPT_DBDATA C0F_OPT_PDUMP C0F_OPT_PSTRINGS C0F_OPT_TEMP C0F_OPT_SCREENSHOT C0F_OPT_CLIPBOARD C0F_OPT_DBFORENSIC
 export C0F_MAGIC="$KIT/share/magic.mgc" C0F_VERSION
 
 say "Self-test of kit tools on this host ..."
@@ -570,13 +587,19 @@ echo " 6. Do not power off, reboot or clean up this host before the collection h
 [ "$ARCH" = armv7 ] && echo " !  armv7: no RAM dump tool for 32-bit ARM (AVML is not released for it); per-process dumps are still taken."
 if [ "$OPT_UNATT" = 1 ]; then echo "[C0F] --unattended: continuing without the confirmation question."; log "start warning acknowledged by --unattended (answers file $OPT_CONF)"
 else
-  printf 'Type YES to continue, anything else to abort: '; ans=""
-  if [ -t 0 ]; then read -r ans || ans=""; else { read -r ans </dev/tty; } 2>/dev/null || ans=""; fi
-  if [ "$ans" != YES ]; then
-    [ -t 0 ] || [ -n "$ans" ] || { echo; say "No terminal to answer the question. For a run without questions use: --unattended (answers in c0f.conf)"; }
-    say "Aborted by operator before collection."; rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; exit 2
-  fi
-  log "start warning acknowledged by operator (typed YES)"
+  no_start() { live_clear; say "$1"; trap '' INT TERM; rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; exit 2; }
+  while :; do
+    printf 'Type %sYES%s to start or %sNO%s to exit/quit (Ctrl+C or X also exits): ' "$C_G" "$C_0" "$C_R" "$C_0"; ans=""; _rd=0
+    if [ -t 0 ]; then read -r ans || _rd=1; else { read -r ans </dev/tty; } 2>/dev/null || _rd=1; fi
+    if [ $_rd = 1 ] && [ -z "$ans" ]; then echo; no_start "No answer (no terminal). Nothing collected. For a run without questions use: --unattended (answers in c0f.conf)"; fi
+    ans=$(printf '%s' "$ans" | "$BB" sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | "$BB" tr -d '\r')
+    case "$ans" in
+      [Yy][Ee][Ss]) break;;
+      [Nn][Oo]|[Xx]|"$(printf '\030')") no_start "Exit: nothing collected.";;
+      *) printf 'Please type %sYES%s or %sNO%s.\n' "$C_G" "$C_0" "$C_R" "$C_0";;
+    esac
+  done
+  log "start warning acknowledged by operator (typed $ans)"
 fi
 RUN_START_UTC=$(utc); RUN_START_NS=$(ns); RUN_START_LOCAL=$(date '+%Y-%m-%d %H:%M:%S %z')
 
@@ -607,7 +630,21 @@ ITEM_PG=1; case " $KIT_BLOCKED " in *" setsid "*) ITEM_PG=0;; esac; [ -x "$BIN/s
 TIMEOUT_ASK=0   # no question about time limits: every item has a fixed safety limit; Ctrl+C keeps what is collected
 log "time limits: factor $OPT_TFACTOR, ask operator at limit: $( [ "$TIMEOUT_ASK" = 1 ] && echo yes || echo no ), process groups: $( [ "$ITEM_PG" = 1 ] && echo yes || echo no )"
 SEQ=0; C0F_INT=0; C0F_STOP=""; N_OK=0; N_EMPTY=0; N_NF=0; N_FAIL=0; N_TO=0; N_DEN=0; N_SKIP=0; N_PART=0
-trap 'C0F_INT=1' INT TERM
+trap 'C0F_INT=1' INT
+trap 'C0F_INT=1; C0F_TERM=1' TERM
+C0F_TERM=0; LIVE_W=$("$BB" stty size 2>/dev/null </dev/tty | "$BB" awk '{print $2}'); case "$LIVE_W" in ''|*[!0-9]*) LIVE_W=80;; esac; [ "$LIVE_W" -lt 20 ] && LIVE_W=80
+# Ctrl+C during the collection: ask first. 0 = stop, 1 = go on. A second Ctrl+C means stop. No terminal, --unattended or kill = stop at once.
+stop_wanted() {
+  if [ "$C0F_TERM" = 1 ] || [ "$OPT_UNATT" = 1 ] || [ "$OUT_TTY" = 0 ] || ! ( : </dev/tty ) 2>/dev/null; then return 0; fi
+  live_clear; C0F_INT=0; echo; echo "[C0F] Stop the collection? What was collected so far is kept. (the running item goes on while you decide)"
+  while :; do
+    printf '      Type %sYES%s to stop or %sNO%s to continue: ' "$C_G" "$C_0" "$C_R" "$C_0"; _a=""
+    read -r _a </dev/tty; _ar=$?
+    [ "$C0F_INT" = 1 ] && { echo; return 0; }
+    [ $_ar != 0 ] && [ -z "$_a" ] && return 0
+    case "$_a" in [Yy][Ee][Ss]) C0F_INT=1; return 0;; [Nn][Oo]) say "Collection continues."; C0F_INT=0; return 1;; *) printf '      Please type YES or NO.\n';; esac
+  done
+}
 
 alive() { { read -r _l < "/proc/$1/stat"; } 2>/dev/null || return 1; _s=${_l##*) }; _s=${_s%% *}; [ "$_s" != Z ]; }
 # Each item runs in its own process group (setsid). At its time limit the operator is asked (interactive runs only)
@@ -639,11 +676,21 @@ timeout_prompt() { # elapsed_seconds -> prints minutes to add (0 = stop)
   done
 }
 watch_pid() { # pid limit_seconds -> rc of process; 255 = abandoned (stuck), 254 = interrupted; sets TIMED_OUT EXTENDED_S STUCK
-  _p=$1; _lim=$2; _i=0; _st=$(date +%s); STUCK=0; TIMED_OUT=0; EXTENDED_S=0
+  _p=$1; _lim=$2; _i=0; _st=$(date +%s); STUCK=0; TIMED_OUT=0; EXTENDED_S=0; _beat=0; _dsz=0
   while alive "$_p"; do
     _i=$((_i+1))
     case $_i in 1|2|3|4|5|6|7|8) "$BB" usleep 20000;; 9|10|11|12|13|14|15|16|17|18) "$BB" usleep 100000;; *) "$BB" usleep 500000;; esac
-    if [ "$C0F_INT" = 1 ]; then kill_item "$_p"; wait "$_p" 2>/dev/null; return 254; fi
+    if [ "$C0F_INT" = 1 ] && stop_wanted; then C0F_INT=1; say "Stopping safely: the report and the archive of what was collected are made next ..."; kill_item "$_p"; wait "$_p" 2>/dev/null; return 254; fi
+    if [ $((_i % 2)) = 0 ] && [ $_i -gt 18 ]; then
+      _el=$(( $(date +%s) - _st )); _sz=""
+      if [ "$OUT_TTY" = 1 ] || [ $((_el - _beat)) -ge 30 ]; then
+        if [ -f "$o" ]; then _sz=$("$BB" stat -c %s "$o" 2>/dev/null); fi
+        if [ "${_sz:-0}" = 0 ] && [ -d "$ITEM_OUT" ]; then if [ $((_i % 20)) = 0 ]; then _dsz=$(du -sk "$ITEM_OUT" 2>/dev/null | "$BB" awk '{print $1*1024}'); fi; _sz=$_dsz; fi
+        _pt="($i/$NITEMS) $id $(printf '%s' "$cmd" | "$BB" cut -c1-40 | "$BB" tr '\n\t' '  '): $(hms "$_el")$([ "${_sz:-0}" -gt 1048576 ] 2>/dev/null && echo ", $((_sz / 1048576)) MB")"
+        live_line "  ... $_pt"
+        if [ $((_el - _beat)) -ge 30 ]; then _beat=$_el; log "still working: $_pt"; [ "$OUT_TTY" = 0 ] && printf '[C0F] still working: %s\n' "$_pt"; fi
+      fi
+    fi
     if [ $((_i % 10)) = 0 ] && [ $(( $(date +%s) - _st )) -ge "$_lim" ]; then
       if [ "$TIMEOUT_ASK" = 1 ] && [ "$ITEM_PG" = 1 ] && alive "$_p"; then
         _m=$(timeout_prompt "$(( $(date +%s) - _st ))")
@@ -658,7 +705,7 @@ watch_pid() { # pid limit_seconds -> rc of process; 255 = abandoned (stuck), 254
       wait "$_p" 2>/dev/null; return 124
     fi
   done
-  wait "$_p" 2>/dev/null; return $?
+  live_clear; wait "$_p" 2>/dev/null; return $?
 }
 space_ok() {
   fk=$(df -Pk "$WORKBASE" 2>/dev/null | "$BB" awk 'NR==2{print $4" "$2}')
@@ -674,7 +721,7 @@ hard_ok() {
   if [ "$OUT_EXTERNAL" = NO ]; then min=$(( tot / 20 )); [ "$min" -lt 1048576 ] && min=1048576; else min=262144; fi
   [ "$free" -ge "$min" ]
 }
-LARGE_OPTS=" RAM SWAP PDUMP PCAP TIMELINE E2IMAGE CEXPORT DBBINLOG DBWAL DBDATA DBFORENSIC "; LOWSPACE=0; N_NOTRUN=0
+LARGE_OPTS=" RAM SWAP PDUMP PCAP TIMELINE E2IMAGE CEXPORT DBBINLOG DBWAL DBDATA DBFORENSIC TEMP "; LOWSPACE=0; N_NOTRUN=0
 rec() { # status reason rc start end dur bytes integrity note
   SEQ=$((SEQ+1))
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$SEQ" "$id" "$dom" "$typ" "$tool" \
@@ -708,7 +755,7 @@ run_item() {
   [ "$typ" = COPY ] && orel="$(domdir "$dom")/files"
   export C0F_CMD
   e="$T/err/$id.err"; s0=$(utc); n0=$(ns)
-  lim=$((to * OPT_TFACTOR))
+  lim=$((to * OPT_TFACTOR)); dbg "START $id limit=${lim}s $typ $(printf '%s' "$cmd" | "$BB" tr '\n\t' '  ')"
   if [ "$cmd" = db_live_queries ]; then C0F_MYSQL_USER=$DBL_MU; C0F_MYSQL_PW=$DBL_MP; C0F_PG_USER=$DBL_PU; C0F_PG_PW=$DBL_PP; export C0F_MYSQL_USER C0F_MYSQL_PW C0F_PG_USER C0F_PG_PW; fi
   if [ "$ITEM_PG" = 1 ]; then
     "$BIN/setsid" "$BB" sh -c '. "$LIB/c0f-lib.sh"; eval "$C0F_CMD"' </dev/null >"$o" 2>"$e" &
@@ -769,21 +816,28 @@ run_item() {
   [ "$out" = - ] && [ -f "$o" ] && [ -s "$o" ] && { mkdir -p "$T/item-stdout"; mv "$o" "$T/item-stdout/$id.txt"; }
   rec "$st" "${reason:--}" "$rc" "$s0" "$s1" "$dur" "$bytes" "$integ" "$note"
   case "$st" in
-    FAILED|TIMEOUT|DENIED) printf '[C0F] WARN %s %s %s: %s\n' "$id" "$st" "($reason)" "$(printf '%s' "$note" | "$BB" cut -c1-110)"; C0F_WARNINGS=$((C0F_WARNINGS+1));;
+    FAILED|TIMEOUT|DENIED) live_clear; printf '[C0F] WARN %s %s %s: %s\n' "$id" "$st" "($reason)" "$(printf '%s' "$note" | "$BB" cut -c1-110)"; C0F_WARNINGS=$((C0F_WARNINGS+1));;
     "NOT FOUND") [ "$reason" = EXPECTED_BUT_MISSING ] && { printf '[C0F] WARN %s EXPECTED_BUT_MISSING: %s\n' "$id" "$note"; C0F_WARNINGS=$((C0F_WARNINGS+1)); };;
   esac
   log "$id $st ${reason:--} rc=$rc ${dur}ms ${bytes}B $note"
+  if [ "$OPT_DEBUG" = 1 ] && [ -s "$e" ]; then "$BB" head -n 20 "$e" | while IFS= read -r _dl; do log "DEBUG $id stderr: $_dl"; done; fi
 }
 
 # ------------------------------------------------------------------------------------------------
 # 10. Collection
 # ------------------------------------------------------------------------------------------------
 say "Collection started $RUN_START_UTC ($NITEMS catalog items). Progress is also written to $C0F_LOG"
+# facts that explain most problems later (no passwords)
+log "RUNINFO c0f=$C0F_VERSION os=$OS_NAME kernel=$(uname -r) arch=$ARCH user=$C0F_EUSER uid=$C0F_EUID ram_kb=$MEMKB output_free_kb=$FREE_KB output_fs=${OUT_FSTYPE:-?} external=$OUT_EXTERNAL kit=$KIT_INTEGRITY"
+log "RUNINFO answers: unattended=$OPT_UNATT debug=$OPT_DEBUG ram_dump=$C0F_OPT_RAM container_export=$C0F_OPT_CEXPORT database_forensics=$C0F_OPT_DBFORENSIC selinux=$("$BB" cat /sys/fs/selinux/enforce 2>/dev/null || echo none) lockdown=$("$BB" cat /sys/kernel/security/lockdown 2>/dev/null | "$BB" sed 's/.*\[\(.*\)\].*/\1/')"
+_av=""; for _p in falcon-sensor:CrowdStrike mdatp:Defender wdavdaemon:Defender s1-agent:SentinelOne sentinelone-age:SentinelOne cbagentd:CarbonBlack elastic-endpoin:Elastic ds_agent:TrendMicro osqueryd:osquery auditd:auditd wazuh-agentd:Wazuh traps_pmd:CortexXDR xagt:Trellix; do
+  for _d in /proc/[0-9]*/comm; do read -r _c < "$_d" 2>/dev/null || continue; [ "$_c" = "${_p%%:*}" ] && { _av="$_av ${_p#*:}($_c)"; break; }; done 2>/dev/null; done
+log "RUNINFO security products running:${_av:- none of the known ones}"
 i=0; lastdom=""
 while IFS="$TAB" read -r id dom ord typ opt req tool cmd out to rest <&3; do
   case "$id" in id|''|'#'*) continue;; esac
   i=$((i+1))
-  if [ "$C0F_INT" = 1 ] && [ -z "$C0F_STOP" ]; then C0F_STOP=INTERRUPTED; warn "interrupted by operator: the remaining $((NITEMS - i + 1)) items are skipped, the collected data is archived (Ctrl+C again during archiving stops the archive)"; fi
+  if [ "$C0F_INT" = 1 ] && [ -z "$C0F_STOP" ] && { [ "${rc:-0}" = 254 ] || stop_wanted; }; then C0F_STOP=INTERRUPTED; warn "interrupted by operator: the remaining $((NITEMS - i + 1)) items are skipped, the collected data is archived (Ctrl+C again during archiving stops the archive)"; fi
   if [ -z "$C0F_STOP" ]; then
     if ! hard_ok; then C0F_STOP=NO_SPACE; warn "free space below the hard floor ($((min/1024)) MB): collection stops cleanly (NO_SPACE)"
     elif [ "$LOWSPACE" = 0 ] && ! space_ok; then LOWSPACE=1
@@ -838,6 +892,7 @@ if [ -f "$KIT/report-viewer.html" ] && case " $KIT_BLOCKED " in *" report-viewer
 fi
 cp "$C0F_LOG" "$CUST/collector.log"
 write_custody_files "$OUTROOT" "$T"         # manifest.csv, failures.csv, not-collected.csv, tools-used.csv, report.txt, chain-of-custody.txt
+[ -s "$CUST/errors.csv" ] && _ne=$(( $("$BB" wc -l < "$CUST/errors.csv") - 1 )) && [ "$_ne" -gt 0 ] && say "$_ne error(s): 99_custody/errors.csv lists the likely cause and the fix of each one"
 log "custody files written"   # collector.log is NOT copied again: the archived copy must equal the hash in manifest.csv
 
 # archive -------------------------------------------------------------------------------------------
@@ -855,12 +910,14 @@ if [ -n "$z" ]; then
   [ -n "$wk" ] && [ -n "$fk" ] && [ "$wk" -ge "$fk" ] && warn "working folder ($((wk/1024)) MB) is larger than the free space ($((fk/1024)) MB): the archive fits only if it compresses well; 7-Zip is stopped if the hard floor is reached"
   ( cd "$WORKBASE" && exec "$z" a -t7z -mx=5 -mhe=on -snl -bd -bb0 $SPLIT "-p$PW" "$ARC" "$NAME" ) >> "$C0F_LOG" 2>&1 &
   zpid=$!; ZSTOP=""
+  _zt=$(date +%s)
   while kill -0 "$zpid" 2>/dev/null; do
+    live_line "  ... archive: $(( $("$BB" stat -c %s "$ARC" 2>/dev/null || echo 0) / 1048576 )) MB written from $((wk / 1024)) MB, $(hms $(( $(date +%s) - _zt )))"
     if [ "${C0F_INT2:-0}" = 1 ]; then ZSTOP=INTERRUPTED; elif ! hard_ok; then ZSTOP=NO_SPACE; fi
     if [ -n "$ZSTOP" ]; then kill -TERM "$zpid" 2>/dev/null; "$BB" sleep 2; kill -KILL "$zpid" 2>/dev/null; break; fi
     "$BB" sleep 2
   done
-  wait "$zpid" 2>/dev/null; zrc=$?
+  live_clear; wait "$zpid" 2>/dev/null; zrc=$?
   ARC_TOOL="$z"
   if [ -n "$ZSTOP" ]; then
     rm -f "${ARC:?}" "${ARC:?}".[0-9][0-9][0-9]; trc=1
@@ -897,6 +954,7 @@ cp "$CUST/report.txt" "$OUTDIR/$NAME.report.txt"; cp "$CUST/chain-of-custody.txt
   echo "  password: $PW_SRC$( [ "$PW_SRC" = "short hostname" ] && echo " = $PW")"; } | tee -a "$OUTDIR/$NAME.report.txt" >> "$OUTDIR/$NAME.custody.txt"
 chmod 600 "$OUTDIR/$NAME".* 2>/dev/null
 
+if [ "$OPT_DEBUG" = 1 ]; then cp "$C0F_LOG" "$OUTDIR/$NAME.debug.log" 2>/dev/null && chmod 600 "$OUTDIR/$NAME.debug.log" && DBG_NOTE=1; fi
 if [ "${trc:-1}" = 0 ] && [ "$OPT_KEEP" = 0 ]; then rm -rf "${WORKBASE:?}"; WORK_NOTE="working folder removed after a successful archive test"
 else WORK_NOTE="working folder KEPT: $WORKBASE"; fi
 rm -f "${LOCKF:?}"
@@ -921,6 +979,7 @@ echo " Output folder    : $OUTDIR"
 [ -n "${_rf:-}" ] && echo " HTML report      : inside the archive, after extracting: $NAME/$_rf"
 echo " Report (readable): $OUTDIR/$NAME.report.txt"
 echo " Custody summary  : $OUTDIR/$NAME.custody.txt"
+[ "${DBG_NOTE:-0}" = 1 ] && echo " Debug log        : $OUTDIR/$NAME.debug.log   (not encrypted: holds user names and paths)"
 if [ "$PW_SRC" = "short hostname" ]; then echo " Archive password : the short hostname of this server: $PW"; else echo " Archive password : set by $PW_SRC"; fi
 echo " Collected: $N_OK   Empty: $N_EMPTY   Not found / not applicable: $((N_NF + N_SKIP - N_NOTRUN))   Not run (no space / interrupted): $N_NOTRUN   Failed/timeout/denied: $((N_FAIL + N_TO + N_DEN))   Partial (failed sub-results): $N_PART   Warnings: $C0F_WARNINGS"
 echo " $WORK_NOTE"

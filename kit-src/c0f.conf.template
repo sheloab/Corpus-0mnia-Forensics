@@ -37,6 +37,10 @@ db_binlogs=Y
 db_wal=Y
 db_data=Y
 process_dumps=Y
+# Printable strings of every running program (large output).
+process_strings=N
+# temp_files: N = do not copy the files in /tmp and /var/tmp (Y copies them, up to 500 MB per file)
+temp_files=Y
 screenshot=Y
 clipboard=Y
 since_days=30

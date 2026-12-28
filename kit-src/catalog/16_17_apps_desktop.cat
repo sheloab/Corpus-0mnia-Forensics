@@ -51,6 +51,26 @@ changes: Talks to the user's tmux server (read-only commands).
 sensitive: yes
 ref: draft-13.9
 
+[D16-006] FUNC kit 900
+cmd: cloud_storage_clients
+out: cloud-storage
+purpose: Cloud storage programs of every account: Dropbox, Nextcloud, ownCloud, MEGA, Insync, OneDrive client, pCloud, Syncthing, Google Drive (ocamlfuse), Seafile, Synology Drive: settings, databases and logs. The stored user files are not copied.
+expect: Files per account, running.txt.
+empty: EMPTY when none is used.
+value: Data sent out through a cloud account; account names.
+sensitive: yes
+ref: UAC:cloud_storage
+
+[D16-007] FUNC kit 900
+cmd: network_scanner_files
+out: network-scanners
+purpose: Settings, history and results of scan and attack tools: Nmap/Zenmap, Angry IP Scanner, masscan, RustScan, nuclei, NetExec, sqlmap, Metasploit; scan result files recognised by their content.
+expect: Files per account.
+empty: EMPTY when none is found.
+value: Which systems were scanned from this server.
+sensitive: yes
+ref: draft-31.1
+
 @phase 1500
 [D17-001] FUNC kit 60
 cmd: gui_detect
@@ -124,3 +144,45 @@ empty: NOT_FOUND on servers.
 value: Remote desktop logins, paired devices, Wi-Fi networks, printed documents.
 sensitive: yes
 ref: draft-31.1
+
+[D17-009] FUNC kit 1800
+cmd: chat_app_data
+out: chat-programs
+purpose: Chat programs of every account: Slack, Teams, Discord, Signal, Telegram, Skype, Viber, Zoom, Session, Element, WhatsApp clients, Pidgin, HexChat, WeeChat, irssi: databases, settings and logs (at most 500 MB per file).
+expect: Files per account.
+empty: EMPTY on servers.
+value: Contacts, messages and received files; session data can give access to the account.
+sensitive: yes
+ref: UAC:applications
+
+[D17-010] FUNC kit 600
+cmd: other_app_data
+out: other-programs
+purpose: Steam, VLC, Aspera Connect, Transmission, qBittorrent, Deluge: settings, history and logs.
+expect: Files per account.
+empty: EMPTY on servers.
+value: Opened media, file transfers.
+sensitive: yes
+ref: UAC:applications
+
+@phase 2550
+[D17-008] FUNC kit 2700
+cmd: user_files
+out: user-files.tsv
+purpose: Desktop, Downloads and Documents of every account, /tmp, /var/tmp and /dev/shm: size, times, owner, file type, SHA-256, MD5 and the download address stored by the browser (extended attributes). Listed, not copied.
+expect: One line per file, at most 50000.
+empty: EMPTY when these folders hold no file.
+value: Hash search for known malware; where a file was downloaded from; staged tools and data in temp folders.
+sensitive: yes
+ref: draft-31.1
+
+[D17-011] FUNC kit 3600
+cmd: temp_files_copy
+out: temp-files
+opt: TEMP
+purpose: Copy of /tmp and /var/tmp when they are on disk, at most 500 MB per file. RAM-backed temp folders are copied by D11-012.
+expect: The files of both folders.
+empty: Not applicable when both are RAM-backed.
+value: Staged tools and data.
+sensitive: yes
+ref: draft-23.4

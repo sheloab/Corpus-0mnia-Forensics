@@ -174,7 +174,7 @@ pkg_history() {
   elif has yum; then n=1; srv yum -C history list all > "$ITEM_OUT/yum-history-list.txt" 2>&1
     for id in $(awk -F'|' '$1 ~ /^ *[0-9]+ *$/{gsub(/ /,"",$1); print $1}' "$ITEM_OUT/yum-history-list.txt" | head -n 300); do echo "==== $id"; srv yum -C history info "$id" 2>&1; done > "$ITEM_OUT/yum-history-info.txt"
   fi
-  # yum.log on EL5-7 has no year: add the inferred year
+  # yum.log on EL5-7 is written without a year: add the inferred year
   for f in /var/log/yum.log*; do [ -f "$f" ] || continue; n=1
     y=$(printf '%s' "$f" | sed -n 's/.*yum\.log-\([0-9]\{4\}\).*/\1/p'); [ -n "$y" ] || y=$(date -u -r "$f" +%Y)
     case "$f" in *.gz) zcat "$f";; *) cat "$f";; esac 2>/dev/null | awk -v y="$y" -v f="$f" '{print f"\t"y" (inferred)\t"$0}'
@@ -237,4 +237,22 @@ package_integrity() {
   has apk && { n=1; srv apk audit --system > "$ITEM_OUT/apk-audit-system.txt" 2>&1; }
   rm_empty "$ITEM_OUT"
   [ $n = 0 ] && return 12; return 0
+}
+# pending_updates: updates and security fixes that are not installed, read from the package lists already on this server.
+# Nothing is downloaded and no cache file is written. The lists can be old: their date is in the output.
+pending_updates() {
+  n=0
+  if has apt-get && [ -d /var/lib/apt/lists ]; then n=1
+    { echo "# package lists on this server were last updated: $(find /var/lib/apt/lists -maxdepth 1 -type f -name '*_Packages*' -exec stat -c '%y %n' {} + 2>/dev/null | sort | tail -n 1)"
+      srv apt-get -s -q -o Debug::NoLocking=1 -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= dist-upgrade 2>&1 | grep -E '^(Inst|[0-9]+ upgraded|E:|W:)'; } > "$ITEM_OUT/apt-pending.txt"; fi
+  if has dnf; then n=1; { srv dnf -C -q check-update; echo; echo "# security notices"; srv dnf -C -q updateinfo list --security; } > "$ITEM_OUT/dnf-pending.txt" 2>&1
+  elif has yum; then n=1; { srv yum -C -q check-update; echo; echo "# security notices"; srv yum -C -q updateinfo list security; } > "$ITEM_OUT/yum-pending.txt" 2>&1; fi
+  has zypper && { n=1; { srv zypper --no-refresh --non-interactive list-updates; srv zypper --no-refresh --non-interactive list-patches; } > "$ITEM_OUT/zypper-pending.txt" 2>&1; }
+  has pacman && { n=1; srv pacman -Qu > "$ITEM_OUT/pacman-pending.txt" 2>&1; }
+  has apk && { n=1; srv apk --no-network version -l '<' > "$ITEM_OUT/apk-pending.txt" 2>&1; }
+  { for f in /run/reboot-required /run/reboot-required.pkgs /var/lib/update-notifier/updates-available; do [ -f "$f" ] && { echo "== $f ($(stat -c %y "$f"))"; cat "$f"; }; done
+    echo "== running kernel"; uname -r; echo "== installed kernels"; ls -d /lib/modules/* 2>/dev/null
+    echo "== live patches"; for d in /sys/kernel/livepatch/*; do [ -d "$d" ] && echo "${d##*/} enabled=$(cat "$d/enabled" 2>/dev/null)"; done; } > "$ITEM_OUT/restart-and-live-patches.txt" 2>&1
+  [ -f /var/lib/ubuntu-advantage/status.json ] && cpo "$ITEM_OUT/files" /var/lib/ubuntu-advantage/status.json
+  rm_empty "$ITEM_OUT"; [ $n = 0 ] && return 12; return 0
 }

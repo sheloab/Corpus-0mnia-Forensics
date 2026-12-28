@@ -26,7 +26,7 @@ DOM = {"D01": ("01_system", "System identity and state"), "D02": ("02_time", "Ti
 OPT = {"RAM": "memory dump question (default Y)", "SWAP": "swap=N in c0f.conf", "PCAP": "pcap=N in c0f.conf", "TIMELINE": "timeline=N in c0f.conf", "E2IMAGE": "e2image=N in c0f.conf",
        "CEXPORT": "containers question (default N)", "DBBINLOG": "db_binlogs=N in c0f.conf", "DBWAL": "db_wal=N in c0f.conf", "DBDATA": "db_data=N in c0f.conf",
        "DBFORENSIC": "database question (default N)",
-       "PDUMP": "process_dumps=N in c0f.conf", "SCREENSHOT": "screenshot=N in c0f.conf", "CLIPBOARD": "clipboard=N in c0f.conf"}
+       "PDUMP": "process_dumps=N in c0f.conf", "PSTRINGS": "off by default, process_strings=Y in c0f.conf", "TEMP": "temp_files=N in c0f.conf", "SCREENSHOT": "screenshot=N in c0f.conf", "CLIPBOARD": "clipboard=N in c0f.conf"}
 
 # lib functions: name -> body (without comment lines)
 FUN = {}
