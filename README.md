@@ -9,7 +9,7 @@ old, new or damaged systems without trusting the programs installed on the serve
 *A real run on a small test server (2 minutes). Try it yourself in the browser: [docs/demo.html](docs/demo.html)
 (download and open the file; type commands, answer the prompts, try wrong options).*
 
-* 247 catalog items in 23 domains (system, time, memory, processes, network, firewall, accounts,
+* 249 catalog items in 23 domains (system, time, memory, processes, network, firewall, accounts,
   persistence, services, software, filesystem, logs, web, databases, mail, applications, desktop/X11,
   containers, Kubernetes, virtualization, cloud agents, security tools, kernel/rootkit)
 * RAM image (AVML), per-process memory, swap, packet capture, filesystem timeline + bodyfile, ext metadata image
@@ -17,6 +17,10 @@ old, new or damaged systems without trusting the programs installed on the serve
   files in Desktop/Downloads/Documents and temp folders with hashes, chat, cloud storage and scan tools
 * saved browser passwords and cookies of every account, shown in the HTML report; what cannot be opened is
   marked `NOT decrypted` with the reason
+* accounts of the system in one table: enabled, disabled or locked, password set and reset, created when and by whom;
+  security products (antivirus, EDR) with version
+* a clock from `YES` to the end, a progress line with the file C0F works on, and two logs: the evidence log in the
+  archive and a support log without host name, address, users and case, to send when something went wrong
 * every file hashed (SHA-256 + MD5) with its original timestamps; chain-of-custody, failures and
   not-collected lists, tools-used list (kit vs. server programs)
 * a failing command is reported and the run continues; disk space is protected (large items are skipped
@@ -48,7 +52,7 @@ There are no options to learn. `sudo ./c0f --unattended` takes the answers from 
 | [docs/STEP-BY-STEP.md](docs/STEP-BY-STEP.md) | **start here**: download, verify, run with one command, read the result |
 | [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) | what is new, what was fixed, what was tested, known limits |
 | [docs/GUIDE.md](docs/GUIDE.md) | step by step with real input and output, the time-limit question, unattended runs, every error and warning with its fix, exit codes, **how long a run takes** for small to very large servers, disk space |
-| [docs/REFERENCE.md](docs/REFERENCE.md) | everything C0F collects: all 247 items with command, kit tools, server programs used, output file and time limit; list of kit tools |
+| [docs/REFERENCE.md](docs/REFERENCE.md) | everything C0F collects: all 249 items with command, kit tools, server programs used, output file and time limit; list of kit tools |
 | [docs/DEMO.md](docs/DEMO.md) | full transcript of the demo run, plus the animated and the interactive demo |
 | [VERIFY.md](VERIFY.md) | how to check that a kit or release is genuine (Linux and Windows) |
 | `README.txt` in the kit | the complete manual: every item with purpose, expected output, meaning of an empty result, forensic value, impact on the system, references |

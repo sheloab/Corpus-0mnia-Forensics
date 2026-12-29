@@ -145,18 +145,31 @@ user_files() {
     case "$(stat -f -c %T "$d" 2>/dev/null)" in nfs*|cifs|smb*|fuse*|9p|afs|ceph) sub SKIPPED NETWORK_FS "$d"; continue;; esac
     find "$d" -xdev \( -path "$C0F_KITDIR" -o -path "$C0F_OUTDIR" -o -path "$C0F_EXCL" -o -path "$C0F_TMP" \) -prune -o -type f -print 2>/dev/null
   done < "$C0F_TMP/uf-dirs" | awk '!seen[$0]++' | head -n 50001 > "$C0F_TMP/uf-list"
-  while IFS= read -r f; do
-    n=$((n+1)); [ $n -gt 50000 ] && { sub SKIPPED LIMIT "more than 50000 files: the rest is not listed"; break; }
-    m=$(stat -c "%s$TAB%y$TAB%z$TAB%U$TAB%A" "$f" 2>/dev/null) || continue
-    sz=${m%%"$TAB"*}; h1=""; h2=""; ty=""; ur=""; rf=""; note=""
-    if [ "$sz" -gt 1073741824 ]; then note="larger than 1 GB: not hashed"
-    elif [ -r "$f" ]; then h1=$(sha "$f"); h2=$(md5sum "$f" 2>/dev/null | cut -c1-32); ty=$(file -b -m "$C0F_MAGIC" "$f" 2>/dev/null | cut -c1-80 | tr '\t\n' '  ')
-    else note="not readable"; fi
-    xa=$(getfattr -h -d -m '^user\.xdg\.' "$f" 2>/dev/null)
-    [ -n "$xa" ] && { ur=$(printf '%s\n' "$xa" | sed -n 's/^user\.xdg\.origin\.url="\(.*\)"$/\1/p' | tr '\t' ' '); rf=$(printf '%s\n' "$xa" | sed -n 's/^user\.xdg\.referrer\.url="\(.*\)"$/\1/p' | tr '\t' ' '); }
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(printf '%s' "$f" | tr '\t' ' ')" "$m" "$ty" "$h1" "$h2" "$ur" "$rf" "$note"
-  done < "$C0F_TMP/uf-list"
-  [ $n -gt 0 ] && return 0; return 10
+  n=$(wc -l < "$C0F_TMP/uf-list"); [ "$n" -gt 50000 ] && { sub SKIPPED LIMIT "more than 50000 files: the rest is not listed"; head -n 50000 "$C0F_TMP/uf-list" > "$C0F_TMP/uf-l2"; mv "$C0F_TMP/uf-l2" "$C0F_TMP/uf-list"; }
+  [ "$n" -gt 0 ] || return 10
+  # every program gets many files at once: one start per file took half an hour on a server with 50000 files
+  uf() { _ul=$1; shift; tr '\n' '\0' < "$C0F_TMP/uf-$_ul" | xargs -0 -n 200 "$@" -- 2>/dev/null; }
+  _s1=$(printf '\001')
+  uf list stat -c "%s$TAB%y$TAB%z$TAB%U$TAB%A$TAB%n" > "$C0F_TMP/uf-stat"
+  awk -F'\t' '$1<=1073741824{n=$0; for(i=0;i<5;i++) sub(/^[^\t]*\t/,"",n); print n}' "$C0F_TMP/uf-stat" | while IFS= read -r f; do [ -r "$f" ] && printf '%s\n' "$f"; done > "$C0F_TMP/uf-read"
+  : > "$C0F_TMP/uf-sha"; : > "$C0F_TMP/uf-md5"; : > "$C0F_TMP/uf-type"
+  if [ -s "$C0F_TMP/uf-read" ]; then
+    uf read sha256sum -z -b | tr '\0' '\n' > "$C0F_TMP/uf-sha"; uf read md5sum -z -b | tr '\0' '\n' > "$C0F_TMP/uf-md5"
+    # BusyBox (used when the kit programs cannot start on this host) has no -z and never changes a file name
+    [ -s "$C0F_TMP/uf-sha" ] || uf read sha256sum > "$C0F_TMP/uf-sha"; [ -s "$C0F_TMP/uf-md5" ] || uf read md5sum > "$C0F_TMP/uf-md5"
+    uf read file -N -F "$_s1" -m "$C0F_MAGIC" > "$C0F_TMP/uf-type"
+  fi
+  uf list getfattr -h -d "--match=^user\\.xdg\\." --absolute-names > "$C0F_TMP/uf-attr"
+  awk -v D="$C0F_TMP" -v S="$_s1" '
+    function rest(l,k){ return substr(l,k) }
+    BEGIN { while ((getline l < (D "/uf-sha")) > 0) H[rest(l,67)]=substr(l,1,64)
+      while ((getline l < (D "/uf-md5")) > 0) M[rest(l,35)]=substr(l,1,32)
+      while ((getline l < (D "/uf-type")) > 0) { i=index(l,S); if (i) { t=substr(l,i+1); sub(/^[ \t]+/,"",t); gsub(/\t/," ",t); T[substr(l,1,i-1)]=substr(t,1,80) } }
+      while ((getline l < (D "/uf-attr")) > 0) { if (l ~ /^# file: /) { a=substr(l,9); while (match(a,/\\[0-7][0-7][0-7]/)) a=substr(a,1,RSTART-1) sprintf("%c",substr(a,RSTART+1,1)*64+substr(a,RSTART+2,1)*8+substr(a,RSTART+3,1)) "\002" substr(a,RSTART+4); gsub(/\002/,"",a) }
+        else if (l ~ /^user\.xdg\.origin\.url="/) { v=l; sub(/^[^"]*"/,"",v); sub(/"$/,"",v); gsub(/\t/," ",v); U[a]=v } else if (l ~ /^user\.xdg\.referrer\.url="/) { v=l; sub(/^[^"]*"/,"",v); sub(/"$/,"",v); gsub(/\t/," ",v); R[a]=v } } }
+    { split($0,c,"\t"); n=$0; for(i=0;i<5;i++) sub(/^[^\t]*\t/,"",n); f=n; gsub(/\t/," ",f); note=(c[1]>1073741824)?"larger than 1 GB: not hashed":((n in H)?"":"not readable")
+      print f "\t" c[1] "\t" c[2] "\t" c[3] "\t" c[4] "\t" c[5] "\t" T[n] "\t" H[n] "\t" M[n] "\t" U[n] "\t" R[n] "\t" note }' "$C0F_TMP/uf-stat"
+  rm -f "$C0F_TMP"/uf-*; return 0
 }
 # list_app_paths LISTFILE < relative paths, one per line, shell patterns allowed: adds every existing match in every home folder
 list_app_paths() {

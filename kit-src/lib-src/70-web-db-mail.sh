@@ -267,22 +267,25 @@ SQLEOF
     "$@" -u "$C0F_MYSQL_USER" --batch --connect-timeout=15 -e "$_s" </dev/null || printf 'FAILED: %s\n' "$_s" >&2
   done; }
 _pgq() { "$@" -X -U "$C0F_PG_USER" -d postgres -A -F ',' -c "SELECT now(), version();" -c "SELECT pid,usename,datname,client_addr,application_name,backend_start,xact_start,query_start,state,left(query,300) AS query FROM pg_stat_activity;" -c "SELECT rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls,rolvaliduntil FROM pg_roles;" -c "SELECT * FROM pg_auth_members;" -c "SELECT name,setting FROM pg_settings;" -c "SELECT * FROM pg_hba_file_rules;" -c "SELECT datname,datacl FROM pg_database;"; }
+# the first error line of the database client, shown with the failed item
+db_live_err() { echo "$1: $(grep -v '^FAILED:' "$ITEM_OUT/$1-live.err" 2>/dev/null | head -n 1 | cut -c1-120)" >&2; }
 db_live_queries() {
-  n=0
+  n=0; bad=0
   if [ -n "${C0F_MYSQL_USER:-}" ]; then
     c=$(srv_path mysql) || c=$(srv_path mariadb) || c=""
     if [ -n "$c" ]; then MYSQL_PWD=$C0F_MYSQL_PW _myq "$c" > "$ITEM_OUT/mysql-live.txt" 2>"$ITEM_OUT/mysql-live.err"; _w="mysql"
     elif db_ctr_find mysql; then MYSQL_PWD=$C0F_MYSQL_PW _myq ctr exec -e MYSQL_PWD "$DBC_NAME" sh -c 'exec $(command -v mysql || command -v mariadb) "$@"' sh > "$ITEM_OUT/mysql-live.txt" 2>"$ITEM_OUT/mysql-live.err"; _w="mysql (client run inside the container $DBC_NAME)"
     else _w=""; sub "NOT FOUND" CMD_MISSING "mysql client (not on the host, no running MySQL/MariaDB container)"; fi
     if [ -n "$_w" ]; then _nf=$(grep -c '^FAILED:' "$ITEM_OUT/mysql-live.err" 2>/dev/null); _nf=${_nf:-0}   # 12 statements; some are rejected by some server versions (listed in mysql-live.err)
-      if [ -s "$ITEM_OUT/mysql-live.txt" ] && [ "$_nf" -lt 12 ]; then n=1; sub OK - "$_w live queries ($((12 - _nf)) of 12 statements answered)"; else sub FAILED LOGIN_OR_QUERY "mysql: $(grep -v '^FAILED:' "$ITEM_OUT/mysql-live.err" | head -n 1 | cut -c1-120)"; fi; fi
+      if [ -s "$ITEM_OUT/mysql-live.txt" ] && [ "$_nf" -lt 12 ]; then n=1; sub OK - "$_w live queries ($((12 - _nf)) of 12 statements answered)"; else bad=$((bad+1)); db_live_err mysql; sub FAILED LOGIN_OR_QUERY "mysql: $(grep -v '^FAILED:' "$ITEM_OUT/mysql-live.err" | head -n 1 | cut -c1-120)"; fi; fi
   fi
   if [ -n "${C0F_PG_USER:-}" ]; then
     c=$(srv_path psql) || c=""
     if [ -n "$c" ]; then PGPASSWORD=$C0F_PG_PW PGCONNECT_TIMEOUT=15 _pgq "$c" -h 127.0.0.1 > "$ITEM_OUT/postgres-live.txt" 2>"$ITEM_OUT/postgres-live.err"; _w="postgres"
     elif db_ctr_find pg; then PGPASSWORD=$C0F_PG_PW _pgq ctr exec -e PGPASSWORD -e PGCONNECT_TIMEOUT=15 "$DBC_NAME" psql > "$ITEM_OUT/postgres-live.txt" 2>"$ITEM_OUT/postgres-live.err"; _w="postgres (client run inside the container $DBC_NAME)"
     else _w=""; sub "NOT FOUND" CMD_MISSING "psql client (not on the host, no running PostgreSQL container)"; fi
-    if [ -n "$_w" ]; then if [ -s "$ITEM_OUT/postgres-live.txt" ]; then n=1; sub OK - "$_w live queries"; else sub FAILED LOGIN_OR_QUERY "postgres: $(head -n 1 "$ITEM_OUT/postgres-live.err" | cut -c1-120)"; fi; fi
+    if [ -n "$_w" ]; then if [ -s "$ITEM_OUT/postgres-live.txt" ]; then n=1; sub OK - "$_w live queries"; else bad=$((bad+1)); db_live_err postgres; sub FAILED LOGIN_OR_QUERY "postgres: $(head -n 1 "$ITEM_OUT/postgres-live.err" | cut -c1-120)"; fi; fi
   fi
-  rm_empty "$ITEM_OUT"; [ $n = 0 ] && return 12; return 0
+  rm_empty "$ITEM_OUT"; [ $bad = 0 ] || { [ $n = 0 ] && return 1; return 13; }   # a login was given and refused: this item failed, it is not "not applicable"
+  [ $n = 0 ] && return 12; return 0
 }

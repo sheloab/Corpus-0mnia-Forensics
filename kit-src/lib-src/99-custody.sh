@@ -19,26 +19,11 @@ write_custody_files() {
     FILENAME==ARGV[2] { s=$2; if (s!="OK" && s!="EMPTY" && s!="CHANGED_DURING_COPY" && s!="NOT_FOUND" && s !~ /^SKIPPED/) print "-",$1,"-",q(un($3)),s,s,"-","-",q($21); next }
     FILENAME==ARGV[3] { if ($2=="FAILED"||$2=="DENIED"||$2=="TIMEOUT") print "-",$1,"-",q($4),$2,$3,"-","-","" }' "$I" "$W/copies.tsv" "$W/subs.tsv" > "$C/failures.csv"
   # 3b. errors.csv: every failure again, with the likely cause and how to fix it (plain knowledge; the original text is kept)
-  awk 'NR==1 {print "item,what_and_error,likely_cause,how_to_fix"; next}
-    function hit(re) { return l ~ re }
-    { l=tolower($0); id=$0; sub(/^[^,]*,/,"",id); sub(/,.*/,"",id); c=""; f=""
-      if (hit("no_space|no space left")) { c="the output filesystem is full or below the reserve"; f="use an output folder on larger external media and run C0F again" }
-      else if (hit("xfs_metadump|e2image|debugfs|dumpe2fs")) { c="the filesystem is mounted read-write: the tool refuses to copy its metadata"; f="normal on a running system; for the metadata make a disk image offline or from a snapshot" }
-      else if (hit("interrupted")) { c="Ctrl+C was pressed and confirmed"; f="run C0F again to collect the rest" }
-      else if (hit("lockdown|avml|/proc/kcore|/dev/crash")) { c="the kernel does not allow reading memory (Secure Boot lockdown) or the platform is not supported"; f="take the memory from the hypervisor or cloud snapshot; everything else is still collected" }
-      else if (hit("input/output error|eio")) { c="bad disk sector, failing disk or a dead network mount"; f="check dmesg and the disk health; image the disk before it gets worse" }
-      else if (hit("stale file handle|transport endpoint")) { c="a network or FUSE mount is gone"; f="check the mount (NFS/SMB/FUSE); collect that data on the file server" }
-      else if (hit("server_tool_crashed|tool_crashed|crashed:")) { c="a program of this server crashed: damaged or replaced binary, missing library, or a CPU mismatch"; f="treat the program as evidence: compare its hash with the package (rpm -V / debsums) on a trusted system" }
-      else if (hit("blocked_by_policy")) { c="the program may not run: noexec mount, SELinux/AppArmor, fapolicyd or EDR"; f="run C0F from a folder without noexec; check audit.log and the EDR console" }
-      else if (hit("permission.denied|operation not permitted|permission_denied|denied")) { c="no root rights, or SELinux/AppArmor/EDR/immutable protection blocked the read"; f="run as root (sudo ./c0f); check audit.log for AVC denials and the EDR console" }
-      else if (hit("access denied for user|authentication failed|login")) { c="wrong database user or password, or the login is not allowed from this host"; f="check the login with the DBA and run again" }
-      else if (hit("can.t connect|connection refused|cannot connect|could not connect")) { c="the service is not running or listens somewhere else"; f="check that the service runs; its files on disk are collected anyway" }
-      else if (hit("expected_but_missing|cmd_missing|command not found")) { c="a program that belongs to this system is missing: minimal install, or it was removed"; f="check the package database; a missing standard tool can be a sign of tampering" }
-      else if (hit("timeout|limit ")) { c="the item needed longer than its safety limit (busy system, very many files, or a hung mount)"; f="run again when the system is less busy; see the still-working lines in collector.log" }
-      else if (hit("file name too long|enametoolong")) { c="the output path is too long"; f="use a short output folder such as /mnt/usb/c0f" }
-      else if (hit("read-only file system")) { c="the output folder is on a read-only filesystem"; f="choose another output folder" }
-      else { c="not in the list of known causes: read the error text and the lines before it in collector.log"; f="run again with --debug and look at the DEBUG lines of this item" }
-      r=$0; gsub(/"/,"\"\"",r); printf "%s,\"%s\",\"%s\",\"%s\"\n", id, r, c, f }' "$C/failures.csv" > "$C/errors.csv"
+  awk -v W="$W/why.tsv" -v I="$I" "$WHY_AWK"'
+    BEGIN { why_load(W); while ((getline l < I) > 0) { split(l,a,"\t"); CMD[a[2]]=a[4] " " a[5] " | " a[6] } }
+    function q(s){ gsub(/"/,"\"\"",s); return "\"" s "\"" }
+    NR==1 {print "item,what_and_error,likely_cause,how_to_fix,code,input"; next}
+    { id=$0; sub(/^[^,]*,/,"",id); sub(/,.*/,"",id); i=why($0); print id "," q($0) "," q(wcause(i)) "," q(wfix(i)) "," wcode(i) "," q(CMD[id]) }' "$C/failures.csv" > "$C/errors.csv"
   awk -F'\t' -v OFS=, 'function un(s,  o,i,c,d){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\\" && i<length(s)){d=substr(s,++i,1); o=o (d=="t"?"\t":(d=="n"?"\n":d))} else o=o c} return o} function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
     FILENAME==ARGV[1] && FNR==1 {print "item_id,domain,searched_path_or_command,status,reason,detail"; next}
     FILENAME==ARGV[1] { if ($8=="NOT FOUND"||$8=="SKIPPED"||$8=="EMPTY") print $2,$3,q($6),$8,$9,q($16); next }
@@ -53,15 +38,17 @@ write_custody_files() {
       echo "${p##*/},server,$p,$(sha "$p"),-,UNTRUSTED_TOOL,$used,$crashed"; done; } > "$C/tools-used.csv"
   # 5. manifest.csv: every file in the evidence folder with SHA-256 + MD5, linked to its item and source
   c0f-copy -D -R "$R" > "$W/digest.tsv" 2>/dev/null
-  awk -F'\t' -v OFS=, -v root="$R" -v name="$NAME" -v doms="$DOMAINS" '
+  awk -F'\t' -v OFS=, -v root="$R" -v name="$EVNAME" -v doms="$DOMAINS" -v longf="$W/long.tsv" '
     function un(s,  o,i,c,d){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\\" && i<length(s)){d=substr(s,++i,1); o=o (d=="t"?"\t":(d=="n"?"\n":d))} else o=o c} return o} function q(s){if(s != "-" && s ~ /^[=+@\t\r-]/) s="\047" s; gsub(/"/,"\"\"",s); return "\"" s "\""}
-    BEGIN{ n=split(doms,D," "); for(i=1;i<=n;i++){ split(D[i],kv,":"); DIR[kv[1]]=kv[2] } }
+    function esc(s,  o,i,c){o=""; for(i=1;i<=length(s);i++){c=substr(s,i,1); o=o (c=="\\"?"\\\\":(c=="\t"?"\\t":c))} return o}
+    BEGIN{ while ((getline l < longf) > 0) { split(l,lp,"\t"); LONG[lp[1]]=lp[2] }
+      n=split(doms,D," "); for(i=1;i<=n;i++){ split(D[i],kv,":"); DIR[kv[1]]=kv[2] } }
     FILENAME==ARGV[1] { if (FNR==1) next; iid[$2]=$2; idom[$2]=$3; iend[$2]=$12; ist[$2]=$8; irs[$2]=$9; iint[$2]=$15; icmd[$2]=$6
                         if ($7!="-" && $4!="COPY") outs[$7]=$2; next }
     FILENAME==ARGV[2] { if ($4!="-") { k=$4; sub(/^\//,"",k); cp[k]=$1; csrc[k]=$3; csha[k]=$20; cm[k]=$14; cc[k]=$15; ca[k]=$13; cb[k]=$16; cu[k]=$8; cg[k]=$9; cmo[k]=$7; cin[k]=$10; cst[k]=$2 } ; next }
     FILENAME==ARGV[3] { if (FNR==1) { print "seq,item_id,domain,method,source,archive_path,size,sha256,md5,src_sha256,orig_mtime,orig_ctime,orig_atime,orig_btime,uid,gid,mode,inode,collected_utc,status,reason,tool_integrity,note"; next }
       if ($4!="f") next
-      p=$2; rel=substr(p, length(root)+2); md5=$20; sub(/.*md5=/,"",md5); sub(/;.*/,"",md5)
+      p=$2; rel=substr(p, length(root)+2); real=rel; lnote=""; ur=un(rel); if (ur in LONG) { rel=esc(LONG[ur]); lnote="long path: stored under a short one, original path in the collection: " LONG[ur] } md5=$20; sub(/.*md5=/,"",md5); sub(/;.*/,"",md5)
       id="-"; meth="OTHER"; src="-"; ssha=""; om=oc=oa=ob=ou=og=omo=oin=""; st="OK"; rs="-"
       if (rel in cp) { id=cp[rel]; meth="COPY"; src=un(csrc[rel]); ssha=csha[rel]; om=cm[rel]; oc=cc[rel]; oa=ca[rel]; ob=cb[rel]; ou=cu[rel]; og=cg[rel]; omo=cmo[rel]; oin=cin[rel]; st=cst[rel] }
       else if (rel in outs) { id=outs[rel]; meth="CAPTURE"; src=icmd[id] }
@@ -69,7 +56,7 @@ write_custody_files() {
              else if (rel ~ /^99_custody\//) { meth="CUSTODY" } else if (rel ~ /\.stderr\.txt$/) { meth="STDERR" } }
       if (rel ~ /\.stderr\.txt$/) meth="STDERR"
       dom=(id in idom)?idom[id]:"-"; ce=(id in iend)?iend[id]:""; ti=(id in iint)?iint[id]:"-"
-      seq++; print seq, id, dom, meth, q(src), q(name "/" un(rel)), $5, $19, md5, ssha, om, oc, oa, ob, ou, og, omo, oin, ce, st, rs, ti, q($20) ; next }
+      seq++; print seq, id, dom, meth, q(src), q(name "/" un(real)), $5, $19, md5, ssha, om, oc, oa, ob, ou, og, omo, oin, ce, st, rs, ti, q(lnote==""?$20:(($20==""||$20=="-"||$20 ~ /^md5=/)?"":$20 "; ") lnote) ; next }
     FILENAME==ARGV[4] { if ($2!="OK" && $2!="EMPTY" && $2!="CHANGED_DURING_COPY") { seq++; print seq, $1, (($1 in idom)?idom[$1]:"-"), "NOT_COLLECTED", q(un($3)), "", "", "", "", "", "", "", "", "", "", "", "", "", (($1 in iend)?iend[$1]:""), $2, $2, "-", q($21) } ; next }
     FILENAME==ARGV[5] { if (FNR==1) next; if ($8!="OK" && $8!="EMPTY") { seq++; print seq, $2, $3, "NOT_COLLECTED", q($6), "", "", "", "", "", "", "", "", "", "", "", "", "", $12, $8, $9, $15, q($16) } }
   ' "$I" "$W/copies.tsv" "$W/digest.tsv" "$W/copies.tsv" "$I" > "$C/manifest.csv"
@@ -88,9 +75,15 @@ write_custody_files() {
     echo "Collector name  : $EXAMINER"
     echo "Started (UTC)   : $RUN_START_UTC   local: $RUN_START_LOCAL"
     echo "Finished (UTC)  : $RUN_END_UTC   local: $RUN_END_LOCAL"
+    echo "Run ID          : $RUNID   (the same ID is in the name of the support log beside the archive)"
     echo "Output folder   : $OUTDIR (on the examined system: $( [ "$OUT_EXTERNAL" = YES ] && echo no || echo YES); filesystem $OUT_FSTYPE)"
     echo "Items           : $NITEMS in catalog  | OK $N_OK  EMPTY $N_EMPTY  NOT FOUND $N_NF  SKIPPED/NOT APPLICABLE $N_SKIP (not run for lack of space/interrupted: ${N_NOTRUN:-0})  FAILED $N_FAIL  TIMEOUT $N_TO  DENIED $N_DEN  PARTIAL ${N_PART:-0}  | warnings $C0F_WARNINGS"
     echo "Evidence files  : $NFILES files, $NBYTES bytes   manifest.csv sha256 $MAN_SHA"
+    echo
+    echo "TIME USED (hashing and archive follow after this report was written: the full table is in the report beside the archive)"
+    cat "$W/times.txt" 2>/dev/null
+    echo
+    echo "Security products: $(sec_names "$W/secprod.tsv" 1 | grep . || echo "none of the known ones found (this does not prove that there is none)")"
     echo
     echo "Per domain (OK / EMPTY / NOT FOUND / SKIPPED / FAILED+TIMEOUT+DENIED):"
     awk -F'\t' 'NR>1{d=$3; t[d]=1; if($8=="OK")o[d]++; else if($8=="EMPTY")e[d]++; else if($8=="NOT FOUND")n[d]++; else if($8=="SKIPPED")s[d]++; else f[d]++} END{for(d in t) printf "  %s  %4d %4d %4d %4d %4d\n", d, o[d], e[d], n[d], s[d], f[d]}' "$I" | sort

@@ -8,9 +8,13 @@
  *   destination filesystem rejects, writes one TSV metadata row per object.
  * Usage: c0f-copy [-R] [-x] [-F] [-n] [-H] [-t SEC] [-s MAXBYTES] [-e EXCLUDE]... [-M META.tsv] [-L LIST] -o DESTROOT [SRC...]
  *   -n  metadata only (no copy)    -D  digest only: read every file, SHA-256 + MD5 (note column md5=...), no copy
+ *   environment C0F_PROGRESS=FILE  keep "size done count path" of the current file in the first line of FILE (for the progress
+ *            display and the log: it also names the file on which a dead network mount or a bad disk blocks)
  *   -B FILE  also write a bodyfile (TSK/mactime 3.x format) with epoch times, e.g. for a filesystem timeline
  */
 #include "c0f_common.h"
+#undef C0F_HELPER_VERSION
+#define C0F_HELPER_VERSION "1.0.2"   /* 1.0.2: current file for the progress display */
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
@@ -44,6 +48,15 @@ static int opt_R, opt_x, opt_F, opt_n, opt_H, opt_t, opt_D; static unsigned long
 static char **excl; static int nexcl; static FILE *M; static char destroot[PATH_MAX];
 static char *buf; static volatile sig_atomic_t timed_out;
 static unsigned long cnt_ok, cnt_fail;
+
+/* progress: one line, always written with one call, so a reader never sees half of it: 20 digits size, 20 digits done, 10 digits files so far, path */
+static int pfd=-1; static unsigned long pcount; static unsigned long long pdone;
+static void prog_file(const char *path, unsigned long long size) {
+  if (pfd<0) return;
+  char b[PATH_MAX+80]; int n=snprintf(b,sizeof b,"%020llu %020llu %010lu ",size,0ULL,pcount); pdone=0;
+  for (const char *c=path; *c && n<(int)sizeof b-2; c++) b[n++]=((unsigned char)*c<32||*c==127)?'?':*c;
+  b[n++]='\n'; if (pwrite(pfd,b,(size_t)n,0)<0) { close(pfd); pfd=-1; } }
+static void prog_bytes(size_t n) { if (pfd<0) return; pdone+=n; char b[24]; snprintf(b,sizeof b,"%020llu",pdone); if (pwrite(pfd,b,20,21)<0) { close(pfd); pfd=-1; } }
 
 static void on_alarm(int s){ (void)s; timed_out=1; }
 
@@ -141,16 +154,17 @@ static void digest_file(const char *src, const meta_t *pre, const char *lnk, int
   if (fd<0) { int e=errno; row(errstatus(e),src,NULL,pre,lnk,"-",-1,NULL,strerror(e)); return; }
   meta_t m0; if (get_meta(fd,"",0x1000,&m0)) m0=*pre;
   if (!S_ISREG(m0.mode)) { close(fd); row("SKIPPED_SPECIAL",src,NULL,&m0,lnk,"-",-1,NULL,"not a regular file"); return; }
+  pcount++; prog_file(src,m0.size);
   sha256_ctx h; md5_ctx m5; sha256_init(&h); md5_init(&m5); int sparse_hash=0, rc=0;
   unsigned long long holes = m0.size > m0.blocks*512ULL ? m0.size - m0.blocks*512ULL : 0;
   if (m0.size > (1<<20) && holes > SPARSE_HASH_LIMIT) {
     off_t pos=0; sparse_hash=1;
     while ((unsigned long long)pos < m0.size) { off_t d=lseek(fd,pos,SEEK_DATA); if(d<0) break; off_t e=lseek(fd,d,SEEK_HOLE); if(e<0) e=(off_t)m0.size;
       for (off_t o=d;o<e;) { ssize_t r=pread(fd,buf,(size_t)((e-o)>BUFSZ?BUFSZ:(e-o)),o); if(r<=0){ if(r<0) rc=-1; break; }
-        sha256_update(&h,&o,sizeof o); sha256_update(&h,buf,(size_t)r); md5_update(&m5,&o,sizeof o); md5_update(&m5,buf,(size_t)r); nread+=r; o+=r; }
+        sha256_update(&h,&o,sizeof o); sha256_update(&h,buf,(size_t)r); md5_update(&m5,&o,sizeof o); md5_update(&m5,buf,(size_t)r); nread+=r; o+=r; prog_bytes((size_t)r); }
       pos=e; }
   } else {
-    for (;;) { ssize_t r=read(fd,buf,BUFSZ); if(r<0){ if(errno==EINTR) continue; rc=-1; break; } if(!r) break; sha256_update(&h,buf,(size_t)r); md5_update(&m5,buf,(size_t)r); nread+=r; }
+    for (;;) { ssize_t r=read(fd,buf,BUFSZ); if(r<0){ if(errno==EINTR) continue; rc=-1; break; } if(!r) break; sha256_update(&h,buf,(size_t)r); md5_update(&m5,buf,(size_t)r); nread+=r; prog_bytes((size_t)r); }
   }
   close(fd);
   uint8_t d[32], d5[16]; char hx[65], h5[33]; sha256_final(&h,d); md5_final(&m5,d5); hex_encode(d,32,hx); hex_encode(d5,16,h5);
@@ -168,6 +182,7 @@ static void copy_file(const char *src, const char *dstdir_real, const char *name
   int f2=fcntl(fd,F_GETFL); if(f2>=0) fcntl(fd,F_SETFL,f2&~O_NONBLOCK);
   meta_t m0; if (get_meta(fd,"",0x1000,&m0)) m0=*pre;  /* metadata of what we actually opened */
   if (!S_ISREG(m0.mode)) { close(fd); row("SKIPPED_SPECIAL",src,NULL,&m0,lnk,"-",-1,NULL,"not a regular file at open time"); return; }
+  pcount++; prog_file(src,m0.size);
   snprintf(dst,sizeof dst,"%s/%s",dstdir_real,name);
   wr_t w; w.part=1; int ofd=open_excl(dst,sizeof dst); if(ofd<0){ saved=errno; close(fd); row(errstatus(saved),src,NULL,&m0,lnk,noat,-1,NULL,"cannot create destination"); return; }
   w.fd=ofd; snprintf(w.base,sizeof w.base,"%s%s",dst,PART_SUFFIX);
@@ -190,7 +205,7 @@ static void copy_file(const char *src, const char *dstdir_real, const char *name
               size_t l=strlen(note); snprintf(note+l,sizeof note-l,"%spacked extents (see .c0f-extents.tsv)",l?"; ":"");
               lseek(fd,0,SEEK_SET); pos=0; holes=0; sha256_init(&h); nread=0; goto restart; } rc=-1; saved=errno; break; } }
         else { if (wr_write(&w,buf,(size_t)r,note,sizeof note)) { rc=-1; saved=errno; break; } if(map) fprintf(map,"%lld\t%lld\n",(long long)o,(long long)r); }
-        if (!exact) sha256_update(&h,&o,sizeof o); sha256_update(&h,buf,(size_t)r); nread+=r; o+=r; }
+        if (!exact) sha256_update(&h,&o,sizeof o); sha256_update(&h,buf,(size_t)r); nread+=r; o+=r; prog_bytes((size_t)r); }
       if (rc) break;
       pos=e; continue;
       restart: ;
@@ -203,7 +218,7 @@ static void copy_file(const char *src, const char *dstdir_real, const char *name
   if (!sparse) {
     for (;;) { ssize_t r=read(fd,buf,BUFSZ); if (r<0) { if(errno==EINTR&&!timed_out) continue; rc=-1; saved=errno; break; } if(!r) break;
       if (wr_write(&w,buf,(size_t)r,note,sizeof note)) { rc=-1; saved=errno; break; }
-      sha256_update(&h,buf,(size_t)r); nread+=r; }
+      sha256_update(&h,buf,(size_t)r); nread+=r; prog_bytes((size_t)r); }
   }
   alarm(0);
   meta_t m1; int changed = get_meta(fd,"",0x1000,&m1)==0 && (m1.size!=m0.size||m1.ms!=m0.ms||m1.mn!=m0.mn||m1.cs!=m0.cs||m1.cn!=m0.cn);
@@ -223,6 +238,7 @@ static int namecmp(const void *a, const void *b){ return strcmp(*(char*const*)a,
 static void walk(const char *src, const char *dstdir_real, const char *name, uint32_t topdev_maj, uint32_t topdev_min, int top) {
   meta_t m; char lnk[PATH_MAX]; const char *lp=NULL;
   if (excluded(src)) { row("SKIPPED_EXCLUDED",src,NULL,NULL,NULL,"-",-1,NULL,NULL); return; }
+  if (!opt_n || opt_D) prog_file(src,0);                            /* before the first access: a dead mount blocks here */
   if (get_meta(AT_FDCWD,src,AT_SYMLINK_NOFOLLOW,&m)) { int e=errno; row(errstatus(e),src,NULL,NULL,NULL,"-",-1,NULL,strerror(e)); return; }
   if (S_ISLNK(m.mode)) { ssize_t l=readlink(src,lnk,sizeof lnk-1); if(l>=0){lnk[l]=0; lp=lnk;}
     if (top && opt_F) { meta_t t; if (get_meta(AT_FDCWD,src,0,&t)==0 && S_ISREG(t.mode)) { row("OK",src,NULL,&m,lp,"-",-1,NULL,"symlink (content copied below)"); copy_file(src,dstdir_real,name,&t,1,lp); return; } }
@@ -277,6 +293,7 @@ int main(int argc, char **argv) {
   if (!opt_n && !*destroot) { fprintf(stderr,"c0f-copy: -o DESTROOT required (or -n for metadata only)\n"); return 2; }
   if (!opt_n) { size_t l=strlen(destroot); while(l>1&&destroot[l-1]=='/') destroot[--l]=0; if (mkdir(destroot,0700)&&errno!=EEXIST){ perror(destroot); return 2; } }
   buf=malloc(BUFSZ); if(!buf) return 2;
+  { const char *pp=getenv("C0F_PROGRESS"); if (pp && *pp) pfd=open(pp,O_WRONLY|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600); }
   if (bodyp) { BF=fopen(bodyp,"a"); if(!BF){ perror(bodyp); return 2; } }
   struct sigaction sa; memset(&sa,0,sizeof sa); sa.sa_handler=on_alarm; sigaction(SIGALRM,&sa,NULL); /* no SA_RESTART: read() gets EINTR */
   signal(SIGPIPE,SIG_IGN); signal(SIGXFSZ,SIG_IGN); /* RLIMIT_FSIZE: get EFBIG instead of being killed */

@@ -40,11 +40,12 @@ Verify the kit only (nothing is collected)
   --verify | --self-test          check the signature and every file of the kit, test the kit tools,
                                   write kit_verify_report.log (host, IP, date, time), then exit
 Other
-  --debug                         more detail in the log, and a second copy of it next to the archive
-                                  (not encrypted: it holds user names and paths)
+  --debug                         more detail in both logs
   --version, --help
 
 During the collection Ctrl+C asks whether to stop; what was collected so far is kept.
+Every run writes C0F_<run ID>.support.log beside the archive: the file to send when C0F has a problem.
+It holds no host name, address, user name, case or password.
 USAGE
 }
 
@@ -138,22 +139,23 @@ umask 077
 trap '' HUP          # survive a dropped SSH session; progress continues in collector.log
 
 # small helpers usable before the working folder exists ------------------------------------------
-EARLY=""
+EARLY=""; EARLY_ID=""; SUPLOG=""
 utc() { date -u +%Y-%m-%dT%H:%M:%S.%NZ 2>/dev/null || "$BB" date -u +%Y-%m-%dT%H:%M:%SZ; }
 ns()  { date +%s%N 2>/dev/null || echo "$(( $("$BB" date +%s) * 1000000000 ))"; }
 log() { if [ -n "$C0F_LOG" ]; then printf '%s %s\n' "$(utc)" "$*" >> "$C0F_LOG"; else EARLY="$EARLY$(utc) $*$NL"; fi; }
+log_id() { EARLY_ID="$EARLY_ID$(utc) $*$NL"; }   # names the system or a person: only for the log inside the archive
 dbg() { [ "$OPT_DEBUG" = 1 ] && log "DEBUG $*"; return 0; }
 # live line: refreshed in place while an item runs (terminal only); cleared before any other output
 LIVE=0; OUT_TTY=0; C_G=""; C_R=""; C_0=""; ESC=$(printf '\033')
 if [ -t 1 ]; then case "${TERM:-dumb}" in dumb|unknown) ;; *) OUT_TTY=1; C_G="$ESC[1;32m"; C_R="$ESC[1;31m"; C_0="$ESC[0m";; esac; fi
-live_clear() { [ "$LIVE" = 1 ] && printf '\r%s[K' "$ESC"; LIVE=0; return 0; }
-live_line() { [ "$OUT_TTY" = 1 ] && { printf '\r%s[K%s' "$ESC" "$(printf '%s' "$1" | "$BB" cut -c1-$((LIVE_W - 1)))"; LIVE=1; }; return 0; }
-say() { live_clear; printf '[C0F] %s\n' "$*"; log "$*"; }
+live_clear() { return 0; }   # the real one comes with lib/c0f-lib.sh
+say() { live_clear; printf '[C0F] %s\n' "$*"; log "[C0F] $*"; }
+say_id() { live_clear; printf '[C0F] %s\n' "$*"; log_id "[C0F] $*"; }
 warn() { live_clear; printf '[C0F] WARN %s\n' "$*"; log "WARN $*"; C0F_WARNINGS=$((C0F_WARNINGS+1)); }
 die() { printf '[C0F] ERROR %s\n' "$1" >&2; log "ERROR $1"; exit "${2:-2}"; }
 # Ctrl+C before the collection starts: leave cleanly, nothing is collected and nothing is left behind
 cancel_run() { trap '' INT TERM; "$BB" stty echo 2>/dev/null; echo; say "Cancelled: nothing collected."
-  [ -n "${WORKBASE:-}" ] && [ -n "${LOCKF:-}" ] && { rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; }; exit 2; }
+  [ -n "${WORKBASE:-}" ] && [ -n "${LOCKF:-}" ] && { rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; [ -n "$SUPLOG" ] && rm -f "${SUPLOG:?}"; }; exit 2; }
 ask() { # ask "question" default -> REPLY
   printf '%s' "$1" ; REPLY=""
   if [ -t 0 ]; then read -r REPLY || REPLY=""; fi
@@ -312,7 +314,8 @@ HOST_IP_FILE=$(printf '%s' "$HOST_IP" | "$BB" tr ':' '-')
 . "$LIB/c0f-lib.sh" || die "cannot load lib/c0f-lib.sh" 3
 os_detect          # sets OS_ID OS_NAME OS_VERSION_ID OS_FAMILY OS_PROFILE OS_PKG OS_INIT OS_EXPECT_MUST OS_EXPECT_DEFAULT
 export OS_ID OS_NAME OS_VERSION_ID OS_FAMILY OS_PROFILE OS_PKG OS_INIT OS_EXPECT_MUST OS_EXPECT_DEFAULT OS_LIKE
-say "Host $HOST ($HOST_IP), $OS_NAME, kernel $(uname -r 2>/dev/null), profile $OS_PROFILE"
+say_id "Host $HOST ($HOST_IP), $OS_NAME, kernel $(uname -r 2>/dev/null), profile $OS_PROFILE"
+log "system: $OS_NAME, kernel $(uname -r 2>/dev/null), $(uname -m 2>/dev/null) ($(getconf LONG_BIT 2>/dev/null || case "$ARCH" in armv7) echo 32;; *) echo 64;; esac)-bit), profile $OS_PROFILE"
 
 if [ "${KIT_STOPPED:-0}" = 1 ]; then
   vf_report() { echo "C0F $C0F_VERSION kit verification failed - collection NOT started"
@@ -499,15 +502,23 @@ out_is_external   # sets OUT_EXTERNAL=YES|NO and OUT_DEVICE
 WORKBASE=${OPT_WORK:-$OUTDIR/.work-$NAME}
 mkdir -p "$WORKBASE" || die "cannot create working folder $WORKBASE" 2
 WORKBASE=$(cd "$WORKBASE" && pwd -P)
-OUTROOT="$WORKBASE/$NAME"; T="$WORKBASE/tmp"
+runid_make; EVNAME="C0F_$RUNID"   # short, neutral folder name inside the archive; the archive itself keeps its name
+OUTROOT="$WORKBASE/$EVNAME"; T="$WORKBASE/tmp"
 LOCKF="$OUTDIR/.c0f.lock"
 if [ -f "$LOCKF" ] && kill -0 "$("$BB" cat "$LOCKF" 2>/dev/null)" 2>/dev/null; then die "another C0F run (pid $(cat "$LOCKF")) is using $OUTDIR" 2; fi
 echo $$ > "$LOCKF"
 mkdir -p "$T"/meta "$T"/sub "$T"/srv "$T"/err "$T"/out "$T"/home "$T"/run || die "cannot create $T" 2
-C0F_LOG="$T/collector.log"; printf '%s' "$EARLY" > "$C0F_LOG"; EARLY=""
+export C0F_TMP="$T"; scrub_setup "$T"; why_table > "$T/why.tsv"
+C0F_LOG="$T/collector.log"; [ "$OPT_DRY" = 1 ] || SUPLOG="$OUTDIR/$EVNAME.support.log"
+if [ -n "$SUPLOG" ]; then
+  { echo "C0F support log | run ID $RUNID | C0F for Linux $C0F_VERSION | $ARCH"
+    echo "This file is for finding problems of C0F itself. Host name, addresses, user names, case and collector are not in it: they are"
+    echo "replaced by <host> <ip> <user1> <id>. No password is written to any log. The log inside the archive has the real names."; } > "$SUPLOG"; chmod 600 "$SUPLOG"; fi
+printf 'run ID %s\n' "$RUNID" > "$C0F_LOG"; printf '%s' "$EARLY$EARLY_ID" | "$BB" sort -s -k1,1 >> "$C0F_LOG"; printf '%s' "$EARLY" | _sup; EARLY=""; EARLY_ID=""
+"$BB" sed 's/^/SUPPORT-LOG NAME /' "$T/scrub.users" >> "$C0F_LOG"
 [ "${NONROOT_WARN:-0}" = 1 ] && warn "not running as root: some data cannot be collected and the result may be incomplete (forensic analysis can become non-deterministic)"
 log "C0F $C0F_VERSION start; args: $ORIG_ARGS"
-log "kit=$KIT arch=$ARCH integrity=$KIT_INTEGRITY signature=$KIT_SIG outdir=$OUTDIR work=$WORKBASE fstype=$OUT_FSTYPE external=$OUT_EXTERNAL"
+log "kit=$KIT arch=$ARCH integrity=$KIT_INTEGRITY sig_check=$KIT_SIG outdir=$OUTDIR work=$WORKBASE fstype=$OUT_FSTYPE external=$OUT_EXTERNAL"
 
 # applet folder: BusyBox applets (awk, sed, grep, netstat, ...) must exist as files for programs that exec them
 APPLETS="$T/applets"; mkdir -p "$APPLETS"
@@ -519,7 +530,7 @@ PATH="$BIN:$APPLETS:$LIB"; export PATH
 # keep tools from writing into the examined system's home folders
 export HOME="$T/home" XDG_CACHE_HOME="$T/home/.cache" XDG_CONFIG_HOME="$T/home/.config" KUBECACHEDIR="$T/home/.kube/cache" DOCKER_CONFIG="$T/home/.docker"
 export PAGER=cat SYSTEMD_PAGER=cat SYSTEMD_COLORS=0 SYSTEMD_LESS="" TERM=dumb
-export OUT_EXTERNAL C0F_OUT="$OUTROOT" C0F_TMP="$T" C0F_EXCL="$WORKBASE" C0F_OUTDIR="$OUTDIR" C0F_SINCE="$OPT_SINCE" C0F_PCAPSEC="$OPT_PCAPSEC" C0F_KUBECONFIG="$OPT_KUBECONFIG" C0F_KITDIR="$KIT" C0F_MAINPID=$$
+export OUT_EXTERNAL C0F_OUT="$OUTROOT" C0F_PROGRESS="$T/progress" C0F_EXCL="$WORKBASE" C0F_OUTDIR="$OUTDIR" C0F_SINCE="$OPT_SINCE" C0F_PCAPSEC="$OPT_PCAPSEC" C0F_KUBECONFIG="$OPT_KUBECONFIG" C0F_KITDIR="$KIT" C0F_MAINPID=$$
 export C0F_OPT_RAM C0F_OPT_SWAP C0F_OPT_PCAP C0F_OPT_TIMELINE C0F_OPT_E2IMAGE C0F_OPT_CEXPORT C0F_OPT_DBBINLOG C0F_OPT_DBWAL C0F_OPT_DBDATA C0F_OPT_PDUMP C0F_OPT_PSTRINGS C0F_OPT_TEMP C0F_OPT_SCREENSHOT C0F_OPT_CLIPBOARD C0F_OPT_DBFORENSIC
 export C0F_MAGIC="$KIT/share/magic.mgc" C0F_VERSION
 
@@ -532,7 +543,7 @@ for n in $KIT_BLOCKED; do
   printf '%s() { echo "C0F: kit tool %s not usable (verification/self-test) - using server program" >&2; srv %s "$@"; }\n' "$(printf %s "$n" | "$BB" tr '.-' '__')" "$n" "$n" >> "$T/blocked.sh"
 done
 export C0F_BLOCKED_SH="$T/blocked.sh" C0F_BLOCKED_LIST="$KIT_BLOCKED"
-nblk=$(echo $KIT_BLOCKED | "$BB" wc -w); [ "$nblk" -gt 0 ] && warn "$nblk kit tool(s) not usable on this host: ${KIT_BLOCKED# } (server programs will be used where they exist)"
+log "applets: $APPLET_MODE"; nblk=$(echo $KIT_BLOCKED | "$BB" wc -w); [ "$nblk" -gt 0 ] && warn "$nblk kit tool(s) not usable on this host: ${KIT_BLOCKED# } (server programs will be used where they exist)"
 
 # ------------------------------------------------------------------------------------------------
 # 7. Case details, estimate, start warning
@@ -542,7 +553,7 @@ CASE=$OPT_CASE; EXAMINER=$OPT_EXAMINER; INCIDENT=$OPT_INCIDENT; TRUSTED_START=""
 [ -n "$CASE" ] || CASE=$_stamp
 INCIDENT=$(clean_text "${INCIDENT:-C0F for Linux on $_stampr}" 120); [ -n "$INCIDENT" ] || INCIDENT="C0F for Linux on $_stampr"
 EXAMINER=$(clean_text "${EXAMINER:-anonymous}" 64); [ -n "$EXAMINER" ] || EXAMINER=anonymous
-log "case=$CASE incident=$INCIDENT collector=$EXAMINER"
+log_id "case=$CASE incident=$INCIDENT collector=$EXAMINER"
 
 say "Estimating size (rough) ..."
 EST_KB=$(estimate_kb 2>/dev/null); EST_KB=${EST_KB:-0}
@@ -587,7 +598,7 @@ echo " 6. Do not power off, reboot or clean up this host before the collection h
 [ "$ARCH" = armv7 ] && echo " !  armv7: no RAM dump tool for 32-bit ARM (AVML is not released for it); per-process dumps are still taken."
 if [ "$OPT_UNATT" = 1 ]; then echo "[C0F] --unattended: continuing without the confirmation question."; log "start warning acknowledged by --unattended (answers file $OPT_CONF)"
 else
-  no_start() { live_clear; say "$1"; trap '' INT TERM; rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; exit 2; }
+  no_start() { live_clear; say "$1"; trap '' INT TERM; rm -rf "${WORKBASE:?}"; rm -f "${LOCKF:?}"; [ -n "$SUPLOG" ] && rm -f "${SUPLOG:?}"; exit 2; }
   while :; do
     printf 'Type %sYES%s to start or %sNO%s to exit/quit (Ctrl+C or X also exits): ' "$C_G" "$C_0" "$C_R" "$C_0"; ans=""; _rd=0
     if [ -t 0 ]; then read -r ans || _rd=1; else { read -r ans </dev/tty; } 2>/dev/null || _rd=1; fi
@@ -601,6 +612,7 @@ else
   done
   log "start warning acknowledged by operator (typed $ans)"
 fi
+up_now; RUN_UP=$UPC; LAP_UP=$UPC; ACT_UP=$UPC; BEAT_UP=$UPC; ITEM_UP=$UPC; ACT_LAST=""; STALLED=0; P_NOW=""; P_WHAT=""; P_DOM=""; P_PCT=-1; P_ACT=""   # the timer starts at YES
 RUN_START_UTC=$(utc); RUN_START_NS=$(ns); RUN_START_LOCAL=$(date '+%Y-%m-%d %H:%M:%S %z')
 
 # archive password = the real short hostname of this server
@@ -654,7 +666,7 @@ kill_item() { # pid
   _k=0; while alive "$1" && [ $_k -lt 10 ]; do "$BB" usleep 500000; _k=$((_k+1)); done
   if alive "$1"; then if [ "$ITEM_PG" = 1 ]; then kill -KILL -"$1" 2>/dev/null; else kill -KILL "$1" 2>/dev/null; fi; "$BB" sleep 2; fi
 }
-hms() { printf '%dm%02ds' $(($1/60)) $(($1%60)); }
+hms() { hmsv "$1"; echo "$H"; }
 timeout_prompt() { # elapsed_seconds -> prints minutes to add (0 = stop)
   _sz=$( { [ -f "$o" ] && "$BB" stat -c %s "$o"; [ -d "$ITEM_OUT" ] && du -sk "$ITEM_OUT" 2>/dev/null | "$BB" awk '{print $1*1024}'; } 2>/dev/null | "$BB" awk '{s+=$1} END{printf "%.1f MB", s/1048576}')
   {
@@ -675,22 +687,27 @@ timeout_prompt() { # elapsed_seconds -> prints minutes to add (0 = stop)
     esac
   done
 }
-watch_pid() { # pid limit_seconds -> rc of process; 255 = abandoned (stuck), 254 = interrupted; sets TIMED_OUT EXTENDED_S STUCK
-  _p=$1; _lim=$2; _i=0; _st=$(date +%s); STUCK=0; TIMED_OUT=0; EXTENDED_S=0; _beat=0; _dsz=0
+# what the running item does right now: once a second on the screen, every 30 seconds in both logs
+item_progress() {
+  _sz=0; [ -f "$o" ] && _sz=$("$BB" stat -c %s "$o" 2>/dev/null); if { [ "${_sz:-0}" = 0 ] || [ "$id" = D03-001 ]; } && [ -d "$ITEM_OUT" ]; then { [ $((_i % 20)) = 0 ] || [ "$id" = D03-001 ]; } && _dsz=$(du -sk "$ITEM_OUT" 2>/dev/null | "$BB" awk '{print $1*1024}'); _sz=$_dsz; fi; _sz=${_sz:-0}
+  if [ $((_i % 10)) = 0 ] || [ -z "$TREE_ACT" ]; then scan_tree "$_p"; fi
+  _nm=$(printf '%s' "$cmd" | "$BB" cut -c1-40 | "$BB" tr '\n\t' '  '); P_NOW="$id $_nm"; P_ACT="$_sz $TREE_ACT"
+  if prog_file; then file_text "$PF" "$PF_SIZE" "$PF_DONE"; P_NOW="$id $FT"; P_ACT="$P_ACT $PF_N $PF_DONE $PF"
+  elif [ -n "$TREE_FILE" ]; then file_text "$TREE_FILE" 0 "$TREE_POS"; P_NOW="$id $FT"
+  elif [ "$_sz" -gt 1048576 ] 2>/dev/null; then hb "$_sz"; P_NOW="$P_NOW   $HB written"; fi
+  P_PCT=$((i * 100 / NITEMS)); P_WHAT="$i/$NITEMS items ${P_PCT}%"; [ $((N_FAIL + N_TO + N_DEN)) -gt 0 ] && P_WHAT="$P_WHAT, $((N_FAIL + N_TO + N_DEN)) failed"; P_DOM="domain $DOM_N/$DOM_T"
+  if [ "$id" = D03-001 ] && [ "$MEMKB" -gt 0 ]; then P_PCT=$((_sz / 1024 * 100 / MEMKB)); [ $P_PCT -gt 100 ] && P_PCT=100; hb "$_sz"; _x=$HB; hb $((MEMKB * 1024)); P_WHAT="$_x of $HB ${P_PCT}%"; fi
+  prog_show; return 0
+}
+watch_pid() { # pid limit_seconds -> rc of process; 255 = abandoned (stuck), 254 = interrupted, 253 = stopped at the free space floor; sets TIMED_OUT EXTENDED_S STUCK
+  _p=$1; _lim=$2; _i=0; _st=$(date +%s); STUCK=0; TIMED_OUT=0; EXTENDED_S=0; _dsz=0; TREE_FILE=""; TREE_ACT=""; ACT_LAST=""; up_now; ACT_UP=$UPC; ITEM_UP=$UPC; STALLED=0
   while alive "$_p"; do
     _i=$((_i+1))
     case $_i in 1|2|3|4|5|6|7|8) "$BB" usleep 20000;; 9|10|11|12|13|14|15|16|17|18) "$BB" usleep 100000;; *) "$BB" usleep 500000;; esac
     if [ "$C0F_INT" = 1 ] && stop_wanted; then C0F_INT=1; say "Stopping safely: the report and the archive of what was collected are made next ..."; kill_item "$_p"; wait "$_p" 2>/dev/null; return 254; fi
-    if [ $((_i % 2)) = 0 ] && [ $_i -gt 18 ]; then
-      _el=$(( $(date +%s) - _st )); _sz=""
-      if [ "$OUT_TTY" = 1 ] || [ $((_el - _beat)) -ge 30 ]; then
-        if [ -f "$o" ]; then _sz=$("$BB" stat -c %s "$o" 2>/dev/null); fi
-        if [ "${_sz:-0}" = 0 ] && [ -d "$ITEM_OUT" ]; then if [ $((_i % 20)) = 0 ]; then _dsz=$(du -sk "$ITEM_OUT" 2>/dev/null | "$BB" awk '{print $1*1024}'); fi; _sz=$_dsz; fi
-        _pt="($i/$NITEMS) $id $(printf '%s' "$cmd" | "$BB" cut -c1-40 | "$BB" tr '\n\t' '  '): $(hms "$_el")$([ "${_sz:-0}" -gt 1048576 ] 2>/dev/null && echo ", $((_sz / 1048576)) MB")"
-        live_line "  ... $_pt"
-        if [ $((_el - _beat)) -ge 30 ]; then _beat=$_el; log "still working: $_pt"; [ "$OUT_TTY" = 0 ] && printf '[C0F] still working: %s\n' "$_pt"; fi
-      fi
-    fi
+    if [ $((_i % 2)) = 0 ] && [ $_i -gt 18 ]; then item_progress "$_p"; fi
+    # one item can write for a long time: the examined system's disk must never fill up, so the floor is checked every 2 seconds
+    if [ $((_i % 4)) = 0 ] && [ $_i -gt 18 ] && ! hard_ok; then kill_item "$_p"; wait "$_p" 2>/dev/null; return 253; fi
     if [ $((_i % 10)) = 0 ] && [ $(( $(date +%s) - _st )) -ge "$_lim" ]; then
       if [ "$TIMEOUT_ASK" = 1 ] && [ "$ITEM_PG" = 1 ] && alive "$_p"; then
         _m=$(timeout_prompt "$(( $(date +%s) - _st ))")
@@ -754,7 +771,7 @@ run_item() {
   export ITEM_OUT
   [ "$typ" = COPY ] && orel="$(domdir "$dom")/files"
   export C0F_CMD
-  e="$T/err/$id.err"; s0=$(utc); n0=$(ns)
+  e="$T/err/$id.err"; s0=$(utc); n0=$(ns); : > "$C0F_PROGRESS"
   lim=$((to * OPT_TFACTOR)); dbg "START $id limit=${lim}s $typ $(printf '%s' "$cmd" | "$BB" tr '\n\t' '  ')"
   if [ "$cmd" = db_live_queries ]; then C0F_MYSQL_USER=$DBL_MU; C0F_MYSQL_PW=$DBL_MP; C0F_PG_USER=$DBL_PU; C0F_PG_PW=$DBL_PP; export C0F_MYSQL_USER C0F_MYSQL_PW C0F_PG_USER C0F_PG_PW; fi
   if [ "$ITEM_PG" = 1 ]; then
@@ -770,7 +787,10 @@ run_item() {
   bytes=0; [ -f "$o" ] && bytes=$(stat -c %s "$o" 2>/dev/null || echo 0)
   integ=$KIT_INTEGRITY; [ -s "$ITEM_SRVLOG" ] && integ=UNTRUSTED_TOOL
   note=""; reason=""; st=""
+  # large temporary files of an item that was stopped: its own clean-up did not run
+  if [ "$TIMED_OUT" = 1 ] || [ "$rc" = 253 ] || [ "$rc" = 254 ]; then "$BB" find "$T" -maxdepth 1 -type f -size +10240k ! -name '*.log' ! -name '*.jsonl' ! -name item-stdout -exec "$BB" rm -f {} \; 2>/dev/null; fi
   if [ "$rc" = 254 ]; then st=SKIPPED; reason=INTERRUPTED; note="interrupted by operator"
+  elif [ "$rc" = 253 ]; then st=SKIPPED; reason=NO_SPACE; note="stopped: the free disk space reached the hard floor ($((min/1024)) MB); what was written so far is kept"; warn "$id $note"
   elif [ "$STUCK" = 1 ]; then st=TIMEOUT; reason=TIMEOUT; note="process stuck in uninterruptible state after $(hms $((lim + EXTENDED_S))): abandoned"
   elif [ "$TIMED_OUT" = 1 ]; then st=TIMEOUT; reason=TIMEOUT; note="limit $(hms $((lim + EXTENDED_S)))"
   elif [ "$typ" = COPY ]; then
@@ -816,24 +836,31 @@ run_item() {
   [ "$out" = - ] && [ -f "$o" ] && [ -s "$o" ] && { mkdir -p "$T/item-stdout"; mv "$o" "$T/item-stdout/$id.txt"; }
   rec "$st" "${reason:--}" "$rc" "$s0" "$s1" "$dur" "$bytes" "$integ" "$note"
   case "$st" in
-    FAILED|TIMEOUT|DENIED) live_clear; printf '[C0F] WARN %s %s %s: %s\n' "$id" "$st" "($reason)" "$(printf '%s' "$note" | "$BB" cut -c1-110)"; C0F_WARNINGS=$((C0F_WARNINGS+1));;
+    FAILED|TIMEOUT|DENIED) live_clear; printf '[C0F] WARN %s %s %s: %s\n' "$id" "$st" "($reason)" "$(printf '%s' "$note" | "$BB" cut -c1-110)"; C0F_WARNINGS=$((C0F_WARNINGS+1)); [ "$rc" = 254 ] || err_block "$st" "$reason" "$rc" "$bytes" "$dur" "$note";;
     "NOT FOUND") [ "$reason" = EXPECTED_BUT_MISSING ] && { printf '[C0F] WARN %s EXPECTED_BUT_MISSING: %s\n' "$id" "$note"; C0F_WARNINGS=$((C0F_WARNINGS+1)); };;
   esac
-  log "$id $st ${reason:--} rc=$rc ${dur}ms ${bytes}B $note"
+  [ "$id" = D03-001 ] && RAM_STATE=$st
+  err_files; log "[C0F] $id $st ${reason:--} rc=$rc ${dur}ms ${bytes}B $note"
   if [ "$OPT_DEBUG" = 1 ] && [ -s "$e" ]; then "$BB" head -n 20 "$e" | while IFS= read -r _dl; do log "DEBUG $id stderr: $_dl"; done; fi
 }
 
 # ------------------------------------------------------------------------------------------------
 # 10. Collection
 # ------------------------------------------------------------------------------------------------
-say "Collection started $RUN_START_UTC ($NITEMS catalog items). Progress is also written to $C0F_LOG"
+say "Collection started $RUN_START_UTC ($NITEMS catalog items). Run ID $RUNID"
+say "Log for support: $SUPLOG"
 # facts that explain most problems later (no passwords)
-log "RUNINFO c0f=$C0F_VERSION os=$OS_NAME kernel=$(uname -r) arch=$ARCH user=$C0F_EUSER uid=$C0F_EUID ram_kb=$MEMKB output_free_kb=$FREE_KB output_fs=${OUT_FSTYPE:-?} external=$OUT_EXTERNAL kit=$KIT_INTEGRITY"
-log "RUNINFO answers: unattended=$OPT_UNATT debug=$OPT_DEBUG ram_dump=$C0F_OPT_RAM container_export=$C0F_OPT_CEXPORT database_forensics=$C0F_OPT_DBFORENSIC selinux=$("$BB" cat /sys/fs/selinux/enforce 2>/dev/null || echo none) lockdown=$("$BB" cat /sys/kernel/security/lockdown 2>/dev/null | "$BB" sed 's/.*\[\(.*\)\].*/\1/')"
-_av=""; for _p in falcon-sensor:CrowdStrike mdatp:Defender wdavdaemon:Defender s1-agent:SentinelOne sentinelone-age:SentinelOne cbagentd:CarbonBlack elastic-endpoin:Elastic ds_agent:TrendMicro osqueryd:osquery auditd:auditd wazuh-agentd:Wazuh traps_pmd:CortexXDR xagt:Trellix; do
-  for _d in /proc/[0-9]*/comm; do read -r _c < "$_d" 2>/dev/null || continue; [ "$_c" = "${_p%%:*}" ] && { _av="$_av ${_p#*:}($_c)"; break; }; done 2>/dev/null; done
-log "RUNINFO security products running:${_av:- none of the known ones}"
-i=0; lastdom=""
+_cpu=$("$BB" awk -F': *' '/^(model name|Model|Hardware)/{print $2; exit}' /proc/cpuinfo 2>/dev/null); _cores=$("$BB" grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+log "RUNINFO c0f=$C0F_VERSION os=$OS_NAME kernel=$(uname -r) arch=$ARCH cpu=${_cpu:-unknown} cores=${_cores:-?} ram_kb=$MEMKB output_free_kb=$FREE_KB output_fs=${OUT_FSTYPE:-?} external=$OUT_EXTERNAL kit=$KIT_INTEGRITY root=$( [ "$C0F_EUID" = 0 ] && echo yes || echo no) container=$C0F_IN_CONTAINER"
+log_id "RUNINFO host=$HOST_RAW ip=$HOST_IP user=$C0F_EUSER uid=$C0F_EUID invoked_by=$C0F_INVOKER case=$CASE collector=$EXAMINER archive=$NAME"
+log "RUNINFO answers: unattended=$OPT_UNATT debug=$OPT_DEBUG ram_dump=$C0F_OPT_RAM container_export=$C0F_OPT_CEXPORT database_forensics=$C0F_OPT_DBFORENSIC db_login=$( [ -n "$DBL_MU$DBL_PU" ] && echo yes || echo no) selinux=$("$BB" cat /sys/fs/selinux/enforce 2>/dev/null || echo none) lockdown=$("$BB" cat /sys/kernel/security/lockdown 2>/dev/null | "$BB" sed 's/.*\[\(.*\)\].*/\1/')"
+ITEM_SRVLOG="$T/srv/D22-004.log" timeout -k 5 120 "$BB" sh -c '. "$LIB/c0f-lib.sh"; export ITEM_SRVLOG; sec_scan' </dev/null > "$T/secprod.tsv" 2>/dev/null
+SEC_NAMES=$(sec_names "$T/secprod.tsv" 0); _x=$(sec_names "$T/secprod.tsv" 1)
+if [ -n "$_x" ]; then say "Security products found: $_x"; else say "No known security product found (this does not prove that there is none)"; fi
+"$BB" awk -F'\t' '{print "SECURITY PRODUCT " $1 " | version " $2 " | " $3 " | found by: " $4 " | " $5}' "$T/secprod.tsv" | logs
+DOM_T=$("$BB" awk -F'\t' 'NR>1 && $1!~/^#/ && !s[$2]++{n++} END{print n+0}' "$KIT/catalog.tsv"); DOM_N=0; DOM_SEEN=" "; lap 2
+i=0; lastdom=""; DOM_UP=$UPC
+dom_end() { [ -n "$lastdom" ] && [ -n "$DOM_UP" ] || return 0; hmsv $(( (LAP_UP - DOM_UP) / 100 )); _dh=$H; total_h; live_clear; printf '[C0F]     %s finished in %s | total %s\n' "$lastdom" "$_dh" "$TOT"; log "$lastdom finished in $_dh | total $TOT"; DOM_UP=""; }
 while IFS="$TAB" read -r id dom ord typ opt req tool cmd out to rest <&3; do
   case "$id" in id|''|'#'*) continue;; esac
   i=$((i+1))
@@ -843,16 +870,21 @@ while IFS="$TAB" read -r id dom ord typ opt req tool cmd out to rest <&3; do
     elif [ "$LOWSPACE" = 0 ] && ! space_ok; then LOWSPACE=1
       warn "free space below the reserve ($((min/1024)) MB): large items (RAM, swap, process dumps, pcap, timeline, e2image, container export, DB files) are skipped from now on; all other items continue"; fi
   fi
-  if [ "$dom" != "$lastdom" ] && [ -z "$C0F_STOP" ]; then printf '[C0F] (%d/%d) %s %s\n' "$i" "$NITEMS" "$dom" "$(domdir "$dom")"; lastdom=$dom; fi
-  run_item
+  if [ "$dom" != "$lastdom" ] && [ -z "$C0F_STOP" ]; then dom_end; case "$DOM_SEEN" in *" $dom "*) ;; *) DOM_N=$((DOM_N+1)); DOM_SEEN="$DOM_SEEN$dom ";; esac
+    live_clear; printf '[C0F] (%d/%d) %s %s\n' "$i" "$NITEMS" "$dom" "$(domdir "$dom")"; log "[C0F] ($i/$NITEMS) $dom $(domdir "$dom")"; lastdom=$dom; DOM_UP=$LAP_UP; fi
+  stage_of_item; run_item; if [ -n "$C0F_STOP" ]; then lap "$STG"; else lap "$STG" "$dom"; fi
 done 3< "$KIT/catalog.tsv"
+dom_end
+# stages 1 to 4 share the item list (what disappears fastest first), so their times are known only now
+for _s in 1 2 3 4; do eval "_sr=\${SR_$_s:-0} _st=\${ST_$_s:-0}"; [ "$_sr" = 1 ] || continue; [ "$_s" = 1 ] && [ "$_st" -lt 100 ] && continue; hmsv $((_st / 100)); stg_name "$_s"; say "$SN finished in $H"; done
+total_h; say "Collection of the items finished | total $TOT"
 trap 'C0F_INT2=1' INT TERM
 RUN_END_UTC=$(utc); RUN_END_LOCAL=$(date '+%Y-%m-%d %H:%M:%S %z')
 
 # ------------------------------------------------------------------------------------------------
 # 11. Finalize: kit re-check, custody files, manifest, archive
 # ------------------------------------------------------------------------------------------------
-say "Collection finished. Writing manifest, report and chain of custody ..."
+stage_begin 5; say "Writing the report ..."
 pcap_cleanup 2>/dev/null
 # kit re-check (did anything in the kit change while we ran?)
 KIT_CHANGED=""
@@ -887,16 +919,22 @@ export N_PART N_OK N_EMPTY N_NF N_FAIL N_TO N_DEN N_SKIP NITEMS C0F_WARNINGS N_N
 if [ -f "$KIT/report-viewer.html" ] && case " $KIT_BLOCKED " in *" report-viewer.html "*) false;; *) true;; esac; then
   _rh=$(printf '%s' "$HOST" | "$BB" tr -d '"\\<>&|\n\r'); _rt=$(printf '%s' "$RUN_START_LOCAL" | "$BB" cut -c1-19); _rc=$(printf '%s' "$CASE" | "$BB" tr -d '"\\<>&|\n\r'); _ri=$(printf '%s' "$INCIDENT" | "$BB" tr -d '"\\<>&|\n\r')
   _rf="C0F Linux $_rh-$(printf '%s' "$_rt" | "$BB" sed 's/-//g; s/:/-/g')"; _rf=$(printf '%s' "$_rf" | "$BB" tr '/' '_').html
-  _meta="{\"os\":\"linux\",\"host\":\"$_rh\",\"started\":\"$_rt\",\"case\":\"$_rc\",\"incident\":\"$_ri\",\"kit\":\"c0f.sh $C0F_VERSION\"}"
+  _tj=""; for _k in 1 2 3 4; do stg_name $_k; eval "_t=\$ST_$_k; _r=\$SR_$_k"; [ "$_r" = 1 ] && _t=$((_t/100)) || _t=-1; _tj="$_tj${_tj:+,}[\"$SN\",$_t]"; done; stg_name 5; lap 5; _tj="$_tj,[\"$SN\",$((ST_5/100))]"
+  _dj=""; for d in $DOMAINS; do _k=${d%%:*}; eval "_t=\${DT_$_k:-}"; [ -n "$_t" ] && [ "$_k" != D99 ] && _dj="$_dj${_dj:+,}[\"$_k ${d#*_}\",$((_t/100))]"; done
+  _meta="{\"run\":\"$RUNID\",\"times\":[$_tj],\"domains\":[$_dj],\"os\":\"linux\",\"host\":\"$_rh\",\"started\":\"$_rt\",\"case\":\"$_rc\",\"incident\":\"$_ri\",\"kit\":\"c0f.sh $C0F_VERSION\"}"
   if "$BB" sed -e "s|/\*C0F-META\*/{[^}]*}|/*C0F-META*/$_meta|" -e "s|<title>[^<]*</title>|<title>C0F Linux $_rh</title>|" "$KIT/report-viewer.html" > "$OUTROOT/$_rf" 2>>"$C0F_LOG" && [ -s "$OUTROOT/$_rf" ]; then log "HTML report written: $_rf"; else warn "HTML report could not be written"; rm -f "$OUTROOT/$_rf"; fi
 fi
-cp "$C0F_LOG" "$CUST/collector.log"
-write_custody_files "$OUTROOT" "$T"         # manifest.csv, failures.csv, not-collected.csv, tools-used.csv, report.txt, chain-of-custody.txt
+long_paths "$OUTROOT"; [ -s "$CUST/long-paths.csv" ] && log "$(( $("$BB" wc -l < "$CUST/long-paths.csv") - 1 )) files with a long path are stored under a short one (99_custody/long-paths.csv)"
+stage_end 5; time_table 6 > "$T/times.txt"; { echo; echo "Per domain:"; domain_table; } >> "$T/times.txt"
+stage_begin 6; NHASH=$("$BB" find "$OUTROOT" -type f 2>/dev/null | "$BB" wc -l); : > "$C0F_PROGRESS"
+cp "$C0F_LOG" "$CUST/collector.log"         # the last line of the archived copy: its hash is in manifest.csv
+write_custody_files "$OUTROOT" "$T" & watch_bg $! count "$NHASH"         # manifest.csv, failures.csv, not-collected.csv, tools-used.csv, report.txt, chain-of-custody.txt
 [ -s "$CUST/errors.csv" ] && _ne=$(( $("$BB" wc -l < "$CUST/errors.csv") - 1 )) && [ "$_ne" -gt 0 ] && say "$_ne error(s): 99_custody/errors.csv lists the likely cause and the fix of each one"
-log "custody files written"   # collector.log is NOT copied again: the archived copy must equal the hash in manifest.csv
+[ -s "$CUST/manifest.csv" ] || warn "manifest.csv could not be written"
+stage_end 6   # collector.log is NOT copied again: the archived copy must equal the hash in manifest.csv
 
 # archive -------------------------------------------------------------------------------------------
-say "Creating encrypted archive (7-Zip AES-256, file names encrypted) ..."
+stage_begin 7; say "Creating encrypted archive (7-Zip AES-256, file names encrypted) ..."
 ARC=""; ARC_TOOL=""; ARC_NOTE=""
 SPLIT=""; case "$("$BB" stat -f -c %T "$OUTDIR" 2>/dev/null)" in msdos|vfat|fat) SPLIT="-v3900m"; ARC_NOTE="FAT filesystem: archive split into 3.9 GB volumes (.7z.001, .7z.002, ...)";; esac
 z=""; for c in "$BIN/7zzs"; do case " $KIT_BLOCKED " in *" 7zzs "*) ;; *) [ -x "$c" ] && z=$c;; esac; done
@@ -906,55 +944,55 @@ if [ -n "$z" ]; then
   # The archive needs up to the size of the working folder again. 7-Zip is watched: if free space on the output
   # filesystem falls below the hard floor (hard_ok), it is stopped and the partial archive
   # removed, so the examined server's disk is never filled. The working folder is then kept (NOT encrypted).
-  wk=$(du -sk "$WORKBASE/$NAME" 2>/dev/null | "$BB" awk '{print $1}'); fk=$(df -Pk "$WORKBASE" 2>/dev/null | "$BB" awk 'NR==2{print $4}')
+  wk=$(du -sk "$OUTROOT" 2>/dev/null | "$BB" awk '{print $1}'); fk=$(df -Pk "$WORKBASE" 2>/dev/null | "$BB" awk 'NR==2{print $4}')
   [ -n "$wk" ] && [ -n "$fk" ] && [ "$wk" -ge "$fk" ] && warn "working folder ($((wk/1024)) MB) is larger than the free space ($((fk/1024)) MB): the archive fits only if it compresses well; 7-Zip is stopped if the hard floor is reached"
-  ( cd "$WORKBASE" && exec "$z" a -t7z -mx=5 -mhe=on -snl -bd -bb0 $SPLIT "-p$PW" "$ARC" "$NAME" ) >> "$C0F_LOG" 2>&1 &
-  zpid=$!; ZSTOP=""
-  _zt=$(date +%s)
-  while kill -0 "$zpid" 2>/dev/null; do
-    live_line "  ... archive: $(( $("$BB" stat -c %s "$ARC" 2>/dev/null || echo 0) / 1048576 )) MB written from $((wk / 1024)) MB, $(hms $(( $(date +%s) - _zt )))"
-    if [ "${C0F_INT2:-0}" = 1 ]; then ZSTOP=INTERRUPTED; elif ! hard_ok; then ZSTOP=NO_SPACE; fi
-    if [ -n "$ZSTOP" ]; then kill -TERM "$zpid" 2>/dev/null; "$BB" sleep 2; kill -KILL "$zpid" 2>/dev/null; break; fi
-    "$BB" sleep 2
-  done
-  live_clear; wait "$zpid" 2>/dev/null; zrc=$?
+  ( cd "$WORKBASE" && exec "$z" a -t7z -mx=5 -mhe=on -snl -bd -bb0 $SPLIT "-p$PW" "$ARC" "$EVNAME" ) > "$T/7z.log" 2>&1 &
+  zpid=$!; ZSTOP=""; log "HELPER START 7-Zip: add, AES-256, level 5, $((wk/1024)) MB"
+  z_check() { if [ "${C0F_INT2:-0}" = 1 ]; then ZSTOP=INTERRUPTED; elif ! hard_ok; then ZSTOP=NO_SPACE; fi; [ -z "$ZSTOP" ] && return 0; kill -TERM "$1" 2>/dev/null; "$BB" sleep 2; kill -KILL "$1" 2>/dev/null; return 1; }
+  t_check() { [ "${C0F_INT2:-0}" = 0 ] && return 0; kill -TERM "$1" 2>/dev/null; return 1; }
+  WATCH_CHECK=z_check; watch_bg "$zpid" read $((wk * 1024)); zrc=$?; WATCH_CHECK=""
+  log "HELPER END 7-Zip: exit code $zrc"; case "$zrc" in 0) ;; *) "$BB" tail -n 6 "$T/7z.log" | logs;; esac
   ARC_TOOL="$z"
   if [ -n "$ZSTOP" ]; then
     rm -f "${ARC:?}" "${ARC:?}".[0-9][0-9][0-9]; trc=1
     case "$ZSTOP" in
-      NO_SPACE) warn "archive STOPPED: free disk space reached the hard floor. Partial archive removed; working folder kept (NOT encrypted): $WORKBASE/$NAME. Copy it to external media and archive it there."
+      NO_SPACE) warn "archive STOPPED: free disk space reached the hard floor. Partial archive removed; working folder kept (NOT encrypted): $OUTROOT. Copy it to external media and archive it there."
                 ARC_NOTE="${ARC_NOTE:+$ARC_NOTE; }stopped: disk space hard floor reached";;
-      *) warn "archive STOPPED by the operator. Partial archive removed; working folder kept (NOT encrypted): $WORKBASE/$NAME"
+      *) warn "archive STOPPED by the operator. Partial archive removed; working folder kept (NOT encrypted): $OUTROOT"
          ARC_NOTE="${ARC_NOTE:+$ARC_NOTE; }stopped by operator";;
     esac
     RUN_STATUS="PARTIAL (archive not created: $ZSTOP)"
   else
     [ -n "$SPLIT" ] && [ -f "$ARC.001" ] && ARC="$ARC.001"
     if [ "$zrc" != 0 ] && [ "$zrc" != 1 ]; then warn "7-Zip returned $zrc"; fi
-    "$z" t "-p$PW" -bd "$ARC" >> "$C0F_LOG" 2>&1; trc=$?
+    say "Testing the archive ..."; "$z" t "-p$PW" -bd "$ARC" > "$T/7zt.log" 2>&1 & WATCH_CHECK=t_check; watch_bg $! read $(( $(du -ck "${ARC%.001}"* 2>/dev/null | "$BB" tail -n 1 | "$BB" awk '{print $1}') * 1024 )); trc=$?; WATCH_CHECK=""
+    log "HELPER END 7-Zip test: exit code $trc"; [ "$trc" = 0 ] || "$BB" tail -n 6 "$T/7zt.log" | logs
   fi
 else
   ARC="$OUTDIR/$NAME.tar"; ARC_TOOL="busybox tar (NO ENCRYPTION)"
   warn "no 7-Zip available: archive is NOT encrypted"
-  ( cd "$WORKBASE" && tar -cf "$ARC" "$NAME" ) >> "$C0F_LOG" 2>&1; trc=$?; ARC_NOTE="ENCRYPTION=NONE"
+  ( cd "$WORKBASE" && tar -cf "$ARC" "$EVNAME" ) >> "$C0F_LOG" 2>&1; trc=$?; ARC_NOTE="ENCRYPTION=NONE"
 fi
-ARC_SHA=""; ARC_MD5=""
+ARC_SHA=""; ARC_MD5=""; ARC_PW=1; case "$ARC_NOTE" in *ENCRYPTION=NONE*) ARC_PW=0;; esac; [ -f "$ARC" ] || ARC_PW=0   # 0 = nothing is encrypted: never name a password then
 if [ -f "$ARC" ]; then
-  for v in "${ARC%.001}"*; do [ -f "$v" ] || continue
-    printf '%s  %s\n' "$(sha256sum "$v" | cut -c1-64)" "${v##*/}"; done > "$OUTDIR/$NAME.sha256"
-  for v in "${ARC%.001}"*; do [ -f "$v" ] || continue
-    printf '# MD5 %s  %s\n' "$(md5sum "$v" | cut -c1-32)" "${v##*/}"; done >> "$OUTDIR/$NAME.sha256"
+  arc_hash() { for v in "${ARC%.001}"*; do [ -f "$v" ] || continue
+      printf '%s  %s\n' "$(sha256sum "$v" | cut -c1-64)" "${v##*/}"; done > "$OUTDIR/$NAME.sha256"
+    for v in "${ARC%.001}"*; do [ -f "$v" ] || continue
+      printf '# MD5 %s  %s\n' "$(md5sum "$v" | cut -c1-32)" "${v##*/}"; done >> "$OUTDIR/$NAME.sha256"; }
+  arc_hash & watch_bg $! text
   ARC_SHA=$("$BB" head -n 1 "$OUTDIR/$NAME.sha256" | "$BB" cut -c1-64)
   ARC_SIZE=$(du -ck "${ARC%.001}"* 2>/dev/null | "$BB" tail -n 1 | "$BB" awk '{print $1}')
 fi
 cp "$CUST/report.txt" "$OUTDIR/$NAME.report.txt"; cp "$CUST/chain-of-custody.txt" "$OUTDIR/$NAME.custody.txt"
 { echo; echo "ARCHIVE (outside the archive; the hash of an archive cannot be stored inside itself)"
   echo "  file    : $ARC"; echo "  tool    : $ARC_TOOL ${ARC_NOTE:+($ARC_NOTE)}"; echo "  sha256  : $ARC_SHA"
-  echo "  test    : $( [ "${trc:-1}" = 0 ] && echo 'OK (archive opened and every file checked with the password)' || echo "FAILED (code ${trc:-?}) - working folder kept")"
-  echo "  password: $PW_SRC$( [ "$PW_SRC" = "short hostname" ] && echo " = $PW")"; } | tee -a "$OUTDIR/$NAME.report.txt" >> "$OUTDIR/$NAME.custody.txt"
+  echo "  test    : $( [ "${trc:-1}" = 0 ] && { [ $ARC_PW = 1 ] && echo 'OK (archive opened and every file checked with the password)' || echo 'OK (written without an error)'; } || echo "FAILED (code ${trc:-?}) - working folder kept")"
+  if [ $ARC_PW = 1 ]; then echo "  password: $PW_SRC$( [ "$PW_SRC" = "short hostname" ] && echo " = $PW")"; else echo "  password: none (NOT encrypted)"; fi; } | tee -a "$OUTDIR/$NAME.report.txt" >> "$OUTDIR/$NAME.custody.txt"
 chmod 600 "$OUTDIR/$NAME".* 2>/dev/null
 
-if [ "$OPT_DEBUG" = 1 ]; then cp "$C0F_LOG" "$OUTDIR/$NAME.debug.log" 2>/dev/null && chmod 600 "$OUTDIR/$NAME.debug.log" && DBG_NOTE=1; fi
+stage_end 7; time_table 8 > "$T/times.txt"; domain_table > "$T/domains.txt"; TIMES=$("$BB" cat "$T/times.txt"); TIMES_D=$("$BB" cat "$T/domains.txt")
+{ echo; echo "TIME USED"; echo "$TIMES"; echo; echo "Per domain:"; echo "$TIMES_D"; echo; echo "Run ID: $RUNID   log for support: $EVNAME.support.log"; } >> "$OUTDIR/$NAME.report.txt"
+{ echo "TIME USED"; echo "$TIMES"; echo "Per domain:"; echo "$TIMES_D"; echo "END status=$RUN_STATUS warnings=$C0F_WARNINGS collected=$N_OK failed=$((N_FAIL + N_TO + N_DEN)) archive_test=$( [ "${trc:-1}" = 0 ] && echo OK || echo FAILED)"; } | logs; SUPLOG_END=$SUPLOG; SUPLOG=""
 if [ "${trc:-1}" = 0 ] && [ "$OPT_KEEP" = 0 ]; then rm -rf "${WORKBASE:?}"; WORK_NOTE="working folder removed after a successful archive test"
 else WORK_NOTE="working folder KEPT: $WORKBASE"; fi
 rm -f "${LOCKF:?}"
@@ -973,16 +1011,20 @@ elif [ -n "$ARC_SHA" ]; then
   echo " SHA-256          : $ARC_SHA"
 else
   echo " Evidence archive : NOT CREATED${ARC_NOTE:+ ($ARC_NOTE)}"
-  echo " Evidence folder  : $WORKBASE/$NAME   (NOT encrypted: copy it to external media and archive it there)"
+  echo " Evidence folder  : $OUTROOT   (NOT encrypted: copy it to external media and archive it there)"
 fi
 echo " Output folder    : $OUTDIR"
-[ -n "${_rf:-}" ] && echo " HTML report      : inside the archive, after extracting: $NAME/$_rf"
+[ -n "${_rf:-}" ] && { if [ -d "$OUTROOT" ] && [ -f "$OUTROOT/$_rf" ]; then echo " HTML report      : $OUTROOT/$_rf"; else echo " HTML report      : inside the archive, after extracting: $EVNAME/$_rf"; fi; }
 echo " Report (readable): $OUTDIR/$NAME.report.txt"
 echo " Custody summary  : $OUTDIR/$NAME.custody.txt"
-[ "${DBG_NOTE:-0}" = 1 ] && echo " Debug log        : $OUTDIR/$NAME.debug.log   (not encrypted: holds user names and paths)"
-if [ "$PW_SRC" = "short hostname" ]; then echo " Archive password : the short hostname of this server: $PW"; else echo " Archive password : set by $PW_SRC"; fi
+echo " Support log      : $SUPLOG_END   (no host name, address, user name or password in it)"
+if [ $ARC_PW = 0 ]; then [ -n "$ARC_SHA" ] && echo " Archive password : none. The archive is NOT ENCRYPTED (no 7-Zip could be used): move it to an encrypted disk now"
+elif [ "$PW_SRC" = "short hostname" ]; then echo " Archive password : the short hostname of this server: $PW"; else echo " Archive password : set by $PW_SRC"; fi
 echo " Collected: $N_OK   Empty: $N_EMPTY   Not found / not applicable: $((N_NF + N_SKIP - N_NOTRUN))   Not run (no space / interrupted): $N_NOTRUN   Failed/timeout/denied: $((N_FAIL + N_TO + N_DEN))   Partial (failed sub-results): $N_PART   Warnings: $C0F_WARNINGS"
 echo " $WORK_NOTE"
+echo
+echo " TIME USED"
+echo "$TIMES"
 echo
 echo " NEXT STEPS"
 if [ "$OUT_EXTERNAL" = YES ]; then

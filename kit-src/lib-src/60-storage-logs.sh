@@ -252,23 +252,24 @@ EOA
     srv journalctl --no-pager -o short-iso _COMM=sshd + _COMM=sshd-session + _COMM=sudo + _COMM=su + _COMM=login + _COMM=unix_chkpwd + _COMM=useradd + _COMM=userdel + _COMM=usermod + _COMM=groupadd + _COMM=groupdel + _COMM=passwd + _COMM=chpasswd + _COMM=chage + _COMM=gpasswd 2>/dev/null |
       grep -v '^-- ' | TZ=UTC awk -v src=journal -v keep=outside -v lo="$lo" -v hi="$hi" -v off="$off" -f "$awk_n" >> "$C0F_TMP/auth.ep"
   fi
-  cut -f4- "$C0F_TMP/auth.ep" > "$C0F_TMP/auth.all"
-  [ -s "$C0F_TMP/auth.all" ] || { rm -f "${C0F_TMP:?}/auth.ep" "${C0F_TMP:?}/auth.all"; echo "no authentication log found"; return 11; }
+  [ -s "$C0F_TMP/auth.ep" ] || { rm -f "${C0F_TMP:?}/auth.ep"; echo "no authentication log found"; return 11; }
+  auth_lines() { cut -f4- "$C0F_TMP/auth.ep"; }   # the log lines without the added columns (no second copy on the disk: these logs can have many GB)
   { echo "sources (time range per source, UTC):"; TZ=UTC awk -F'\t' '{s=$3; c[s]++; if($1!="-"){ if(!(s in a)||$1+0<a[s]+0)a[s]=$1; if(!(s in z)||$1+0>z[s]+0)z[s]=$1 }} END{for(s in c) printf "  %s lines=%d first=%s last=%s\n", s, c[s], (s in a)?strftime("%Y-%m-%dT%H:%M:%SZ",a[s]):"-", (s in z)?strftime("%Y-%m-%dT%H:%M:%SZ",z[s]):"-"}' "$C0F_TMP/auth.ep" | sort
     echo "journal lines are only added for times OUTSIDE the range of the auth.log/secure files (no double counting)."
     echo "time_basis: log-offset = offset written in the log line; server-offset-assumed = server offset now ($off) applied, year taken from the file date (traditional syslog comes without year/offset)."; } > "$ITEM_OUT/sources.txt"
   { printf 'time\thost\tuser\tsource_ip\tport\tmethod\tkey\n'
-    grep -a 'Accepted ' "$C0F_TMP/auth.all" | awk 'function fx(v){ if (v!="-" && v ~ /^[=+@-]/) v="\047" v; return v } {for(i=1;i<=NF;i++){ if($i=="Accepted"){m=$(i+1); u=$(i+3); ip=$(i+5); pt=$(i+7)} if($i ~ /^SHA256:|^MD5:/) k=$i } t=($1 ~ /T/)?$1:$1" "$2" "$3; h=($1 ~ /T/)?$2:$4; print t"\t"fx(h)"\t"fx(u)"\t"fx(ip)"\t"pt"\t"m"\t"fx(k); k=""}'; } > "$ITEM_OUT/ssh-accepted.tsv"
-  TZ=UTC awk -f "$awk_f" "$C0F_TMP/auth.ep" > "$ITEM_OUT/failed-logins.tsv"
+    auth_lines | grep -a 'Accepted ' | awk 'function fx(v){ if (v!="-" && v ~ /^[=+@-]/) v="\047" v; return v } {for(i=1;i<=NF;i++){ if($i=="Accepted"){m=$(i+1); u=$(i+3); ip=$(i+5); pt=$(i+7)} if($i ~ /^SHA256:|^MD5:/) k=$i } t=($1 ~ /T/)?$1:$1" "$2" "$3; h=($1 ~ /T/)?$2:$4; print t"\t"fx(h)"\t"fx(u)"\t"fx(ip)"\t"pt"\t"m"\t"fx(k); k=""}'; } > "$ITEM_OUT/ssh-accepted.tsv"
+  auth_lines | grep -a 'sudo' | grep -a 'COMMAND=' > "$ITEM_OUT/sudo-commands.txt"
+  auth_lines | grep -aE ' su(\[[0-9]+\])?: | su: ' > "$ITEM_OUT/su.txt"
+  auth_lines | grep -aE 'useradd|userdel|usermod|groupadd|groupdel|passwd\[|chpasswd|chage|new user|new group|delete user|change user|faillock' | grep -avE 'pam_unix\((sshd|sudo|su|login):session\)' > "$ITEM_OUT/account-changes.txt"
+  auth_lines | grep -aE 'session opened|session closed' | tail -n 200000 > "$ITEM_OUT/sessions-opened-closed.txt"
+  # the word list holds every text the program looks for: a log with millions of session lines is read much faster
+  LC_ALL=C grep -aF -e 'Failed ' -e 'Invalid user ' -e 'maximum authentication attempts' -e '[preauth]' -e 'authentication failure;' -e ' incorrect password attempt' -e 'FAILED ' -e 'Consecutive login failures' -e 'password check failed' "$C0F_TMP/auth.ep" | TZ=UTC awk -f "$awk_f" > "$ITEM_OUT/failed-logins.tsv"
   { printf 'count\tuser\tsource_ip\tfirst_seen_utc\tlast_seen_utc\n'
     awk -F'\t' 'NR>1 && ($6=="failed-password"||$6=="failed-publickey"||$6=="invalid-user"){k=$7"\t"$8; c[k]++; if($2!="-"){ if(!(k in a)||$2+0<a[k]+0){a[k]=$2;at[k]=$1} if(!(k in z)||$2+0>z[k]+0){z[k]=$2;zt[k]=$1} }} END{for(k in c) print c[k]"\t"k"\t"((k in at)?at[k]:"-")"\t"((k in zt)?zt[k]:"-")}' "$ITEM_OUT/failed-logins.tsv" | sort -t"$TAB" -k1,1nr; } > "$ITEM_OUT/ssh-failed-by-user-ip.tsv"
   { printf 'count\tservice\tevent\tuser\tsource_ip_or_tty\tfirst_seen_utc\tlast_seen_utc\n'
     awk -F'\t' 'NR>1{s=($8!="-")?$8:$10; k=$5"\t"$6"\t"$7"\t"s; c[k]++; if($2!="-"){ if(!(k in a)||$2+0<a[k]+0){a[k]=$2;at[k]=$1} if(!(k in z)||$2+0>z[k]+0){z[k]=$2;zt[k]=$1} }} END{for(k in c) print c[k]"\t"k"\t"((k in at)?at[k]:"-")"\t"((k in zt)?zt[k]:"-")}' "$ITEM_OUT/failed-logins.tsv" | sort -t"$TAB" -k1,1nr; } > "$ITEM_OUT/failed-by-service-user.tsv"
-  grep -a 'sudo' "$C0F_TMP/auth.all" | grep -a 'COMMAND=' > "$ITEM_OUT/sudo-commands.txt"
-  grep -aE ' su(\[[0-9]+\])?: | su: ' "$C0F_TMP/auth.all" > "$ITEM_OUT/su.txt"
-  grep -aE 'useradd|userdel|usermod|groupadd|groupdel|passwd\[|chpasswd|chage|new user|new group|delete user|change user|faillock' "$C0F_TMP/auth.all" | grep -avE 'pam_unix\((sshd|sudo|su|login):session\)' > "$ITEM_OUT/account-changes.txt"
-  grep -aE 'session opened|session closed' "$C0F_TMP/auth.all" | tail -n 200000 > "$ITEM_OUT/sessions-opened-closed.txt"
-  rm -f "${C0F_TMP:?}/auth.all" "${C0F_TMP:?}/auth.ep" "$awk_n" "$awk_f"; rm_empty "$ITEM_OUT"; return 0
+  rm -f "${C0F_TMP:?}/auth.ep" "$awk_n" "$awk_f"; rm_empty "$ITEM_OUT"; return 0
 }
 # snapshots: file system and system snapshots (the state before an incident can still be in one)
 # every drive attached now, and every drive the logs and user files still remember

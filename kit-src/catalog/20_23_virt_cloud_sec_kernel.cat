@@ -49,6 +49,15 @@ value: Agent detections and quarantine; whether protection was disabled before t
 sensitive: yes
 ref: UAC:falconctl; UAC:mdatp; draft-14.8
 
+[D22-004] FUNC mixed 180
+cmd: security_products
+out: security-products.csv
+purpose: Security products (antivirus, EDR, host intrusion detection) with version: known programs that run, any program that watches files through fanotify, kernel modules, installed packages.
+expect: security-products.csv: product, version, state, found by, file.
+empty: EMPTY when no known product was found; this does not prove that there is none.
+value: Explains blocked reads and alerts during the collection; shows a product that is installed but not running.
+ref: draft-14.8
+
 [D22-002] COPY kit 1800
 cmd: -R /var/ossec/logs /var/ossec/queue/diff /var/log/clamav /var/lib/clamav/*.dat /var/log/osquery /etc/osquery /var/lib/aide /etc/aide /etc/aide.conf /var/log/aide /etc/tripwire /var/lib/tripwire /var/lib/samhain /etc/samhainrc /var/log/rkhunter.log /etc/rkhunter.conf /var/log/chkrootkit /var/log/lynis.log /var/log/lynis-report.dat
 purpose: HIDS/AV/integrity tool data: Wazuh/OSSEC logs, ClamAV logs, osquery, AIDE/Tripwire/Samhain databases and reports, rkhunter/chkrootkit/Lynis reports.

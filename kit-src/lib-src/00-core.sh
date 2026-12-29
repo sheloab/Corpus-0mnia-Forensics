@@ -29,10 +29,19 @@ srv() {
   _n=$1; shift
   _p=$(srv_path "$_n") || { echo "C0F: server command not found: $_n" >&2; return 127; }
   [ -n "$ITEM_SRVLOG" ] && echo "$_p" >> "$ITEM_SRVLOG"
-  PATH=$SRV_PATH "$_p" "$@"; _srv_rc=$?
+  if [ "${SRV_NONET:-0}" = 1 ]; then PATH=$SRV_PATH "$BB" unshare -n "$_p" "$@"; else PATH=$SRV_PATH "$_p" "$@"; fi; _srv_rc=$?
   # a server program killed by SIGILL/SIGTRAP/SIGABRT/SIGBUS/SIGFPE/SIGSEGV/SIGSYS is recorded (SIGPIPE from "| head" is not)
   case $_srv_rc in 132|133|134|135|136|139|159) [ -n "$ITEM_SRVLOG" ] && printf '%s\t%s\n' "$_p" "$_srv_rc" >> "$ITEM_SRVLOG.crash";; esac
   return $_srv_rc
+}
+# pkgq PROGRAM ARGS: a package manager of the server, for questions only. Two things must not happen on an examined system:
+# - network traffic: zypper downloads package lists when it has none, even with --no-refresh. The program runs in a network namespace of its own, without any interface.
+# - lines in the logs of the server: dnf and zypper log every question; many questions rotate the old lines away. The log goes to the temporary folder.
+pkg_isolated() { [ -n "${PKG_NN:-}" ] || { PKG_NN=0; "$BB" unshare -n "$BB" true >/dev/null 2>&1 && PKG_NN=1; }; [ "$PKG_NN" = 1 ]; }
+pkgq() {
+  pkg_isolated; [ -d "$C0F_TMP/pkglog" ] || mkdir -p "$C0F_TMP/pkglog"; _pq=$1; shift
+  case "$_pq" in dnf|dnf5) set -- --setopt=logdir="$C0F_TMP/pkglog" "$@";; esac
+  ( SRV_NONET=$PKG_NN; ZYPP_LOGFILE=$C0F_TMP/pkglog/zypper.log; export ZYPP_LOGFILE; srv "$_pq" "$@" )
 }
 has() { srv_path "$1" >/dev/null 2>&1; }
 is_systemd() { [ -d /run/systemd/system ]; }

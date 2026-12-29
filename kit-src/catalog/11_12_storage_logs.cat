@@ -80,7 +80,7 @@ empty: Never empty.
 value: Anti-forensics (cleared or edited logs) is evidence by itself.
 ref: draft-13.5; draft-14.13
 
-[D12-010] FUNC kit 300
+[D12-010] FUNC kit 1800
 cmd: auth_summary
 out: auth-summary
 purpose: Summaries from auth.log/secure plus journal entries outside their time range: accepted logins (user, source IP, method, key fingerprint); every failed login attempt with UTC time (sshd, PAM su/sudo/login, console, unix_chkpwd, faillock lock events); counts per user/source with first and last time; sudo commands; su; account changes (useradd/usermod/passwd/chage, lock and unlock).

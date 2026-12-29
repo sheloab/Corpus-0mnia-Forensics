@@ -107,18 +107,21 @@ Type YES to start or NO to exit/quit (Ctrl+C or X also exits): no
 ### Step 5 - collection (no input needed)
 
 ```
-[C0F] Collection started 2026-11-18T10:16:52.736185584Z (232 catalog items). Progress is also written to /evidence/.work-…/tmp/collector.log
-[C0F] (1/232) D02 02_time
-[C0F] (12/227) D01 01_system
-[C0F] (27/227) D03 03_memory
-[C0F] (29/227) D04 04_processes
+[C0F] Collection started 2026-12-28T16:27:02.108Z (249 catalog items). Run ID 7K2M9QXA
+[C0F] Log for support: /evidence/C0F_7K2M9QXA.support.log
+[C0F] (1/249) D02 02_time
+[C0F]     D02 finished in 0m01s | total 0m01s
+[C0F] (12/249) D01 01_system
  ...
-[C0F] (226/227) D11 11_filesystem_storage
-[C0F] Collection finished. Writing manifest, report and chain of custody ...
+[####------] 3/7 Files | 31/60 items 51% | step 0m04s | total 1m42s
+now: /var/log/audit/audit.log.1
 ```
 
+The last two lines refresh by themselves: the stage, how much of it is done, the time of this step, the total time since `YES`, and the file C0F works on.
+`WARNING: no new data for 2m` means that this file has not moved for two minutes; C0F waits and says when it moves again.
+
 One line is printed each time a new domain starts. Items that fail are reported as `[C0F] WARN ...` and the
-run continues. If the SSH session drops, the collection keeps running (follow `collector.log`).
+run continues. If the SSH session drops, the collection keeps running (follow the support log in the output folder).
 If an item reaches its time limit you are asked what to do - see [section 3](#3-when-an-item-reaches-its-time-limit).
 
 ### Step 6 - archive
@@ -366,9 +369,10 @@ A busy server is slower because C0F runs 7-Zip with low priority.
   <same name>.sha256         SHA-256 and MD5 of the archive
   <same name>.report.txt     readable report (also inside the archive)
   <same name>.custody.txt    chain-of-custody summary with a handover form (also inside the archive)
+  C0F_<run ID>.support.log   the log to send when C0F has a problem: no host name, address, user name, case or password
 ```
 
-Inside the archive: `01_system` ... `23_kernel_rootkit` (one folder per domain, empty when nothing was found)
+Inside the archive is one folder, `C0F_<run ID>`, with `01_system` ... `23_kernel_rootkit` (one folder per domain, empty when nothing was found)
 and `99_custody/` (`manifest.csv`, `report.txt`, `chain-of-custody.txt`, `failures.csv`, `not-collected.csv`,
 `items.tsv`, `tools-used.csv`, `kit-integrity.csv`, `kit-selftest.csv`, `collector.log`).
 Every status and reason code is explained in section 8 of `README.txt`.
@@ -377,6 +381,7 @@ Accounts, locks and failed logins (where to look):
 
 | Question | File |
 |---|---|
+| All accounts in one table: status, password last set and reset (by whom), created (by whom), last logon, things to check | `07_accounts_auth/accounts/accounts.csv`; the events behind it: `account-events.csv` |
 | Is the account locked, and why? | `07_accounts_auth/accounts/users.csv` column `lock_reason` (`password-locked(!)`, `password-disabled(*)`, `account-expired`, `no-login-shell`, `failed-login-lockout`) |
 | Locked by failed logins? Until when? | `accounts/lockouts.csv`: failures in the interval, first/last failure, `deny` and `unlock_time` used, `locked_at_collection`, `unlock_at_utc` (pam_faillock and pam_tally2) |
 | When was the password last changed? | `users.csv` column `last_password_change` (a date: `/etc/shadow` keeps days only); exact time only from the logs (`auth-summary/account-changes.txt`) |

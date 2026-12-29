@@ -85,6 +85,16 @@ value: One table answering 'which accounts exist, which can log in, which are ad
 sensitive: yes
 ref: draft-26.4
 
+[D07-026] DERIVED mixed 600
+cmd: accounts_table
+out: accounts/accounts.csv
+purpose: One table per account: enabled, disabled or locked (since and until), password last set, last reset and by whom, created and by whom, last login, notes to check. Second file accounts/account-events.csv: every account event of auth.log/secure, the journal and the audit log.
+expect: One row per account, and one for every account that the logs show as deleted. created_source names where the creation time comes from (a log, or the birth time of the home folder = an estimate). "none in the logs" does not mean never: account-events.csv shows where each log starts.
+empty: Never empty.
+value: New accounts, accounts created and deleted again, a login shortly after a password reset, accounts disabled and enabled again. Domain accounts (AD, LDAP) are only on the domain controller or directory server.
+sensitive: yes
+ref: draft-26.4
+
 [D07-022] CMD kit 60
 cmd: lslogins -a -o USER,UID,GECOS,HOMEDIR,SHELL,NOLOGIN,PWD-LOCK,PWD-EMPTY,PWD-DENY,PWD-METHOD,GROUP,GID,SUPP-GROUPS,PWD-WARN,PWD-CHANGE,PWD-MIN,PWD-MAX,PWD-EXPIR 2>&1
 out: accounts/lslogins.txt

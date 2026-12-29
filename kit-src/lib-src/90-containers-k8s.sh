@@ -6,7 +6,7 @@ container_runtime_detect() {
   for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock /run/k3s/containerd/containerd.sock /var/run/crio/crio.sock /run/podman/podman.sock /var/lib/lxd/unix.socket /var/snap/lxd/common/lxd/unix.socket /var/lib/incus/unix.socket; do
     [ -S "$s" ] && echo "socket: $s"; done
   for u in /run/user/*/podman/podman.sock /run/user/*/docker.sock; do [ -S "$u" ] && echo "rootless socket: $u"; done
-  for d in /var/lib/docker /var/lib/containerd /var/lib/containers /var/lib/lxc /var/lib/lxd /var/snap/lxd /var/lib/incus /var/lib/machines /var/lib/rancher; do [ -d "$d" ] && echo "data folder: $d ($(du -sh "$d" 2>/dev/null | cut -f1))"; done
+  for d in /var/lib/docker /var/lib/containerd /var/lib/containers /var/lib/lxc /var/lib/lxd /var/snap/lxd /var/lib/incus /var/lib/machines /var/lib/rancher; do [ -d "$d" ] && { _sz=$(timeout 15 du -sh "$d" 2>/dev/null | cut -f1); echo "data folder: $d (${_sz:-size not counted within 15 s})"; }; done
   for h in $(each_home | cut -f3); do [ -d "$h/.local/share/containers" ] && echo "rootless podman storage: $h/.local/share/containers"; [ -d "$h/.local/share/docker" ] && echo "rootless docker data: $h/.local/share/docker"; done
   for c in docker podman containerd ctr crictl runc crun lxc lxd incus machinectl nerdctl; do p=$(srv_path "$c") && echo "server binary: $p"; done
   echo "kit clients: docker $(docker --version 2>/dev/null | head -n 1); $(ctr --version 2>/dev/null); $(crictl --version 2>/dev/null); $(runc --version 2>/dev/null | head -n 1)"

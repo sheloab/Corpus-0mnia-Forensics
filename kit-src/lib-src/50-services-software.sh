@@ -99,12 +99,12 @@ packages_list() {
       while IFS="$TAB" read -r p v a s m; do l=/var/lib/dpkg/info/$p.list; [ -f "$l" ] || l=/var/lib/dpkg/info/$p:$a.list
         t=$( [ -f "$l" ] && date -u -r "$l" +%FT%TZ ); printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$v" "$a" "$s" "${t:--}" "$m"; done; } > "$ITEM_OUT/dpkg-installed.tsv"
     awk -F'\t' 'NR>1 && $4 ~ /deinstall|config-files/' "$ITEM_OUT/dpkg-installed.tsv" > "$ITEM_OUT/dpkg-removed-config-left.tsv"
-    has apt && srv apt list --installed > "$ITEM_OUT/apt-list-installed.txt" 2>/dev/null
+    has apt && pkgq apt list --installed > "$ITEM_OUT/apt-list-installed.txt" 2>/dev/null
   fi
   if has rpm; then n=1; rpm_db_copy
     srv rpm --dbpath "$C0F_TMP/rpmdb" -qa --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{INSTALLTIME:date}\t%{INSTALLTIME}\t%{BUILDTIME:date}\t%{VENDOR}\t%{PACKAGER}\t%{BUILDHOST}\t%{SIGPGP:pgpsig}\t%{RSAHEADER:pgpsig}\n' 2>&1 | { printf 'name\tversion\tarch\tinstall_time\tinstall_epoch\tbuild_time\tvendor\tpackager\tbuildhost\tsigpgp\trsaheader\n'; sort; } > "$ITEM_OUT/rpm-installed.tsv"
-    { has dnf && srv dnf -C -q repoquery --installed --qf '%{name}\t%{evr}\t%{arch}\t%{from_repo}\n' 2>/dev/null; } > "$ITEM_OUT/rpm-from-repo.tsv"
-    [ -s "$ITEM_OUT/rpm-from-repo.tsv" ] || { has yum && srv yum -C -q list installed > "$ITEM_OUT/yum-list-installed.txt" 2>/dev/null; }
+    { has dnf && pkgq dnf -C -q repoquery --installed --qf '%{name}\t%{evr}\t%{arch}\t%{from_repo}\n' 2>/dev/null; } > "$ITEM_OUT/rpm-from-repo.tsv"
+    [ -s "$ITEM_OUT/rpm-from-repo.tsv" ] || { has yum && pkgq yum -C -q list installed > "$ITEM_OUT/yum-list-installed.txt" 2>/dev/null; }
   fi
   if [ -f /lib/apk/db/installed ]; then n=1
     { printf 'package\tversion\tarch\tbuild_time_utc\torigin\tmaintainer\n'
@@ -114,7 +114,7 @@ packages_list() {
   if [ -d /var/lib/pacman/local ]; then n=1
     { printf 'package\tversion\tarch\tinstall_date\tpackager\treason\n'
       for d in /var/lib/pacman/local/*/; do awk '/^%NAME%/{getline;n=$0} /^%VERSION%/{getline;v=$0} /^%ARCH%/{getline;a=$0} /^%INSTALLDATE%/{getline;i=$0} /^%PACKAGER%/{getline;p=$0} /^%REASON%/{getline;r=$0} END{print n"\t"v"\t"a"\t"i"\t"p"\t"r}' "$d/desc"; done; } > "$ITEM_OUT/pacman-installed.tsv"
-    has pacman && srv pacman -Qm > "$ITEM_OUT/pacman-foreign-aur-local.txt" 2>&1
+    has pacman && pkgq pacman -Qm > "$ITEM_OUT/pacman-foreign-aur-local.txt" 2>&1
   fi
   has xbps-query && { n=1; srv xbps-query -l > "$ITEM_OUT/xbps-installed.txt" 2>&1; }
   [ -d /var/db/pkg ] && { n=1; ls -d /var/db/pkg/*/* > "$ITEM_OUT/portage-installed.txt" 2>/dev/null; }
@@ -168,11 +168,11 @@ pkg_history() {
     esac
     rm -f "${c:?}" "${c:?}-wal" "${c:?}-shm"
   done
-  has dnf5 && { n=1; srv dnf5 -C history list > "$ITEM_OUT/dnf5-history-list.txt" 2>&1; }
-  if has dnf; then n=1; srv dnf -C history list > "$ITEM_OUT/dnf-history-list.txt" 2>&1
-    for id in $(awk '$1 ~ /^[0-9]+$/{print $1}' "$ITEM_OUT/dnf-history-list.txt" | head -n 300); do echo "==== $id"; srv dnf -C history info "$id" 2>&1; done > "$ITEM_OUT/dnf-history-info.txt"
-  elif has yum; then n=1; srv yum -C history list all > "$ITEM_OUT/yum-history-list.txt" 2>&1
-    for id in $(awk -F'|' '$1 ~ /^ *[0-9]+ *$/{gsub(/ /,"",$1); print $1}' "$ITEM_OUT/yum-history-list.txt" | head -n 300); do echo "==== $id"; srv yum -C history info "$id" 2>&1; done > "$ITEM_OUT/yum-history-info.txt"
+  has dnf5 && { n=1; pkgq dnf5 -C history list > "$ITEM_OUT/dnf5-history-list.txt" 2>&1; }
+  if has dnf; then n=1; pkgq dnf -C history list > "$ITEM_OUT/dnf-history-list.txt" 2>&1
+    for id in $(awk '$1 ~ /^[0-9]+$/{print $1}' "$ITEM_OUT/dnf-history-list.txt" | head -n 300); do echo "==== $id"; pkgq dnf -C history info "$id" 2>&1; done > "$ITEM_OUT/dnf-history-info.txt"
+  elif has yum; then n=1; pkgq yum -C history list all > "$ITEM_OUT/yum-history-list.txt" 2>&1
+    for id in $(awk -F'|' '$1 ~ /^ *[0-9]+ *$/{gsub(/ /,"",$1); print $1}' "$ITEM_OUT/yum-history-list.txt" | head -n 300); do echo "==== $id"; pkgq yum -C history info "$id" 2>&1; done > "$ITEM_OUT/yum-history-info.txt"
   fi
   # yum.log on EL5-7 is written without a year: add the inferred year
   for f in /var/log/yum.log*; do [ -f "$f" ] || continue; n=1
@@ -233,8 +233,8 @@ package_integrity() {
   fi
   if has rpm && rpm_db_copy; then n=1; srv rpm --dbpath "$C0F_TMP/rpmdb" -Va > "$ITEM_OUT/rpm-Va.txt" 2>&1
     echo "legend: S size, M mode, 5 digest, D device, L link, U user, G group, T mtime, P capabilities; c = config file" > "$ITEM_OUT/rpm-Va-legend.txt"; fi
-  has pacman && { n=1; srv pacman -Qkk > "$ITEM_OUT/pacman-Qkk.txt" 2>&1; }
-  has apk && { n=1; srv apk audit --system > "$ITEM_OUT/apk-audit-system.txt" 2>&1; }
+  has pacman && { n=1; pkgq pacman -Qkk > "$ITEM_OUT/pacman-Qkk.txt" 2>&1; }
+  has apk && { n=1; pkgq apk audit --system > "$ITEM_OUT/apk-audit-system.txt" 2>&1; }
   rm_empty "$ITEM_OUT"
   [ $n = 0 ] && return 12; return 0
 }
@@ -244,12 +244,14 @@ pending_updates() {
   n=0
   if has apt-get && [ -d /var/lib/apt/lists ]; then n=1
     { echo "# package lists on this server were last updated: $(find /var/lib/apt/lists -maxdepth 1 -type f -name '*_Packages*' -exec stat -c '%y %n' {} + 2>/dev/null | sort | tail -n 1)"
-      srv apt-get -s -q -o Debug::NoLocking=1 -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= dist-upgrade 2>&1 | grep -E '^(Inst|[0-9]+ upgraded|E:|W:)'; } > "$ITEM_OUT/apt-pending.txt"; fi
-  if has dnf; then n=1; { srv dnf -C -q check-update; echo; echo "# security notices"; srv dnf -C -q updateinfo list --security; } > "$ITEM_OUT/dnf-pending.txt" 2>&1
-  elif has yum; then n=1; { srv yum -C -q check-update; echo; echo "# security notices"; srv yum -C -q updateinfo list security; } > "$ITEM_OUT/yum-pending.txt" 2>&1; fi
-  has zypper && { n=1; { srv zypper --no-refresh --non-interactive list-updates; srv zypper --no-refresh --non-interactive list-patches; } > "$ITEM_OUT/zypper-pending.txt" 2>&1; }
-  has pacman && { n=1; srv pacman -Qu > "$ITEM_OUT/pacman-pending.txt" 2>&1; }
-  has apk && { n=1; srv apk --no-network version -l '<' > "$ITEM_OUT/apk-pending.txt" 2>&1; }
+      pkgq apt-get -s -q -o Debug::NoLocking=1 -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= dist-upgrade 2>&1 | grep -E '^(Inst|[0-9]+ upgraded|E:|W:)'; } > "$ITEM_OUT/apt-pending.txt"; fi
+  if has dnf; then n=1; { pkgq dnf -C -q check-update; echo; echo "# security notices"; pkgq dnf -C -q updateinfo list --security; } > "$ITEM_OUT/dnf-pending.txt" 2>&1
+  elif has yum; then n=1; { pkgq yum -C -q check-update; echo; echo "# security notices"; pkgq yum -C -q updateinfo list security; } > "$ITEM_OUT/yum-pending.txt" 2>&1; fi
+  has zypper && { n=1; { if pkg_isolated; then pkgq zypper --no-refresh --non-interactive list-updates; pkgq zypper --no-refresh --non-interactive list-patches
+    else echo "not asked: zypper downloads missing package lists, and this kernel does not let C0F keep it away from the network"; fi; } > "$ITEM_OUT/zypper-pending.txt" 2>&1;
+    grep -q 'Failed to retrieve new repository metadata' "$ITEM_OUT/zypper-pending.txt" && echo "# C0F: this server has no stored package list for the repositories with that error, and C0F does not download one. 'No updates found' does NOT mean that the server is up to date." >> "$ITEM_OUT/zypper-pending.txt"; }
+  has pacman && { n=1; pkgq pacman -Qu > "$ITEM_OUT/pacman-pending.txt" 2>&1; }
+  has apk && { n=1; pkgq apk --no-network version -l '<' > "$ITEM_OUT/apk-pending.txt" 2>&1; }
   { for f in /run/reboot-required /run/reboot-required.pkgs /var/lib/update-notifier/updates-available; do [ -f "$f" ] && { echo "== $f ($(stat -c %y "$f"))"; cat "$f"; }; done
     echo "== running kernel"; uname -r; echo "== installed kernels"; ls -d /lib/modules/* 2>/dev/null
     echo "== live patches"; for d in /sys/kernel/livepatch/*; do [ -d "$d" ] && echo "${d##*/} enabled=$(cat "$d/enabled" 2>/dev/null)"; done; } > "$ITEM_OUT/restart-and-live-patches.txt" 2>&1

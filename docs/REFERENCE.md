@@ -1,4 +1,4 @@
-# C0F 1.0.5 - collection reference
+# C0F 1.0.6 - collection reference
 
 Generated from `catalog.tsv` and the collection functions of this kit, so it always matches the kit. Every item runs as its own process with a time limit; a failing item is reported and the run continues.
 
@@ -16,7 +16,7 @@ Status of every item after a run: `99_custody/items.tsv`, `report.txt`, `failure
 | [D04 Processes](#d04-processes) | `04_processes/` | 18 |
 | [D05 Network](#d05-network) | `05_network/` | 21 |
 | [D06 Firewall and hardening](#d06-firewall-and-hardening) | `06_firewall_hardening/` | 18 |
-| [D07 Accounts and authentication](#d07-accounts-and-authentication) | `07_accounts_auth/` | 19 |
+| [D07 Accounts and authentication](#d07-accounts-and-authentication) | `07_accounts_auth/` | 20 |
 | [D08 Persistence](#d08-persistence) | `08_persistence/` | 18 |
 | [D09 Services](#d09-services) | `09_services/` | 7 |
 | [D10 Software and packages](#d10-software-and-packages) | `10_software/` | 12 |
@@ -31,10 +31,10 @@ Status of every item after a run: `99_custody/items.tsv`, `report.txt`, `failure
 | [D19 Kubernetes](#d19-kubernetes) | `19_kubernetes/` | 5 |
 | [D20 Virtualization](#d20-virtualization) | `20_virtualization/` | 2 |
 | [D21 Cloud agents](#d21-cloud-agents) | `21_cloud_agents/` | 2 |
-| [D22 Security tools](#d22-security-tools) | `22_security_tools/` | 3 |
+| [D22 Security tools](#d22-security-tools) | `22_security_tools/` | 4 |
 | [D23 Kernel and rootkit checks](#d23-kernel-and-rootkit-checks) | `23_kernel_rootkit/` | 10 |
 
-Total: 247 items.
+Total: 249 items.
 
 ## D01 System identity and state
 
@@ -188,6 +188,7 @@ Output folder `07_accounts_auth/`
 | D07-023 | Accounts from network directories (LDAP/SSSD/AD/NIS) through the server's NSS (static kit tools cannot load NSS modules). | CMD `srv getent passwd 2>&1; echo '####'; srv getent group 2>&1` | - | getent | `accounts/getent-nss.txt` | 30s |
 | D07-024 | PAM stack, directory/Kerberos configuration, polkit rules. *(sensitive)* | COPY /etc/pam.d /etc/pam.conf /etc/security /etc/sssd /etc/krb5.conf /etc/krb5.conf.d /etc/krb5.keytab /etc/ldap /etc/openldap /etc/nslcd.conf /etc/samba/… | - | - | `-` | 2 min |
 | D07-025 | List every PAM module referenced, with path, hash, owning package path and timestamps; flag modules outside standard folders. | FUNC `pam_modules_check` | - | - | `pam-modules.txt` | 2 min |
+| D07-026 | One table per account: enabled, disabled or locked (since and until), password last set, last reset and by whom, created and by whom, last login, notes to check. Second file accounts/account-events.csv: every account ev… *(sensitive)* | DERIVED `accounts_table` | `ps` | journalctl | `accounts/accounts.csv` | 10 min |
 | D07-030 | SSH server/client configuration and root's SSH folder (host private keys included: sensitive). *(sensitive)* | COPY /etc/ssh /etc/ssh/sshd_config.d /etc/ssh/ssh_config.d /root/.ssh /etc/ssh/ssh_known_hosts /etc/ssh/moduli | - | - | `-` | 2 min |
 | D07-031 | Copy ~/.ssh of every account (authorized_keys, known_hosts, config, rc, keys) and list running ssh-agent sockets. *(sensitive)* | FUNC `ssh_user_files` | `c0f-copy` | - | `ssh-users` | 5 min |
 | D07-032 | Fingerprint every SSH key on the host (host keys, user keys, authorized_keys) with c0f-sshkey: type, bits, SHA256/MD5, passphrase or not, options. *(sensitive)* | FUNC `ssh_key_inventory` | `c0f-sshkey` | - | `ssh-keys.tsv` | 5 min |
@@ -250,7 +251,7 @@ Output folder `10_software/`
 | D10-008 | Software outside the system package manager: pip (each interpreter, dist-info INSTALLER/direct_url.json), npm global, gem, cargo, go bin, composer, snap, flatpak, AppImage, conda. | FUNC `lang_packages` | `c0f-copy` | flatpak, snap | `language-packages` | 5 min |
 | D10-009 | Executables in system and common folders that no package owns (dpkg/rpm/apk/pacman file lists), with hash, owner, times and ELF type. | FUNC `unpackaged_executables` | - | rpm | `unpackaged-executables.tsv` | 30 min |
 | D10-010 | Package caches (downloaded packages, including ones already removed). | COPY /var/cache/apt/archives /var/cache/yum /var/cache/dnf /var/cache/zypp/packages /var/cache/pacman/pkg /var/cache/apk /etc/apk/cache /root/.cache/pip | - | - | `-` | 1 h |
-| D10-011 | Updates and security fixes that are not installed, from the package lists already on the server (nothing is downloaded); restart needed; live patches. | FUNC `pending_updates` | `c0f-copy` | apk, apt-get, dnf, pacman, yum, zypper | `pending-updates` | 10 min |
+| D10-011 | Updates and security fixes that are not installed, from the package lists already on the server (nothing is downloaded); restart needed; live patches. | FUNC `pending_updates` | `c0f-copy` | apk, apt-get, dnf, no, pacman, yum, zypper | `pending-updates` | 10 min |
 | D10-020 | Verify installed files against the package database (dpkg md5sums computed by C0F, rpm -Va, pacman -Qkk, apk audit). | FUNC `package_integrity` | - | apk, dpkg, pacman, rpm | `package-integrity` | 2 h |
 
 ## D11 Filesystem and storage
@@ -296,7 +297,7 @@ Output folder `12_logs/`
 | D12-007 | Logging configuration: where logs go (local files, remote SIEM), retention, audit rules. | COPY /etc/rsyslog.conf /etc/rsyslog.d /etc/syslog.conf /etc/syslog-ng /etc/systemd/journald.conf /etc/systemd/journald.conf.d /etc/audit /etc/audisp /etc/… | - | - | `-` | 2 min |
 | D12-008 | auditd status and active rules (auditctl -s/-l), plus aureport summaries (logins, executables, files, anomalies) from the copied audit logs. | FUNC `auditd_state` | - | auditctl, aureport, ausearch | `audit` | 10 min |
 | D12-009 | Detect signs of log tampering: zero-size or recently created logs, rotation files larger than the current one, time gaps in wtmp/journal, non-text bytes in text logs, logs older than 'since' with recent change time. | FUNC `log_gap_check` | - | - | `log-integrity.txt` | 5 min |
-| D12-010 | Summaries from auth.log/secure plus journal entries outside their time range: accepted logins (user, source IP, method, key fingerprint); every failed login attempt with UTC time (sshd, PAM su/sudo/login, console, unix_… | FUNC `auth_summary` | `ip` | journalctl | `auth-summary` | 5 min |
+| D12-010 | Summaries from auth.log/secure plus journal entries outside their time range: accepted logins (user, source IP, method, key fingerprint); every failed login attempt with UTC time (sshd, PAM su/sudo/login, console, unix_… | FUNC `auth_summary` | `ip` | journalctl | `auth-summary` | 30 min |
 
 ## D13 Web servers
 
@@ -426,6 +427,7 @@ Output folder `22_security_tools/`
 | D22-001 | Detect EDR/AV/HIDS agents and copy their status and logs: CrowdStrike (falconctl), Microsoft Defender (mdatp), SentinelOne, Sophos, Trend, Wazuh/OSSEC, osquery, ClamAV, Monarx, Elastic agent, Qualys, Tanium, Rapid7. *(sensitive)* | FUNC `security_agents` | `c0f-copy`, `ps` | clamconf, mdatp | `agents` | 15 min |
 | D22-002 | HIDS/AV/integrity tool data: Wazuh/OSSEC logs, ClamAV logs, osquery, AIDE/Tripwire/Samhain databases and reports, rkhunter/chkrootkit/Lynis reports. *(sensitive)* | COPY /var/ossec/logs /var/ossec/queue/diff /var/log/clamav /var/lib/clamav/*.dat /var/log/osquery /etc/osquery /var/lib/aide /etc/aide /etc/aide.conf /var… | - | - | `-` | 30 min |
 | D22-003 | Read-only questions to osquery when it is installed: processes, sockets, listening ports, users, logins, SSH keys, shell history, cron, start-up items, systemd units, kernel modules, SUID programs, mounts. *(sensitive)* | FUNC `osquery_queries` | - | osqueryi | `osquery` | 10 min |
+| D22-004 | Security products (antivirus, EDR, host intrusion detection) with version: known programs that run, any program that watches files through fanotify, kernel modules, installed packages. | FUNC `security_products` | - | apk, dpkg-query, pacman, rpm | `security-products.csv` | 3 min |
 
 ## D23 Kernel and rootkit checks
 
@@ -470,7 +472,7 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | SQLite | 3.54.0 | sqlite3 | Public domain |
 | libsodium / minisign | 1.0.22 / 0.12 | minisign (kit signature check) | ISC |
 | chkrootkit | 0.58b + Debian 0.58b-5 patches | chkrootkit/ (script + chkproc, chkdirs, ifpromisc, chkutmp, chkwtmp, chklastlog, strings-static) | BSD-2-Clause |
-| C0F helpers | 1.0.5 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
+| C0F helpers | 1.0.6 | c0f-copy, c0f-logins, c0f-memdump, c0f-sshkey, c0f-x11 | MIT OR GPL-2.0-or-later (dual; LICENSES/C0F.txt) |
 | docker CLI / containerd ctr / runc | 29.10.2 / 2.4.3 / 1.5.3 | docker, ctr, runc | Apache-2.0 |
 | kubectl | 1.37.4 | kubectl | Apache-2.0 |
 | crictl | 1.37.0 | crictl (x86_64, aarch64 only) | Apache-2.0 |
@@ -490,14 +492,14 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `c0f-memdump` | 2: D03-010, D03-011 |
 | `c0f-sshkey` | 1: D07-032 |
 | `c0f-x11` | 3: D17-002, D17-003, D17-004 |
-| `cat` | 69: D01-001, D01-003, D01-005, D01-007, D01-008, D01-009, D01-010, D01-012, D01-015, D02-002, D02-003, D02-006, D02-010, D02-012, D03-001, D03-002, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-010, D04-011, D04-012, D04-013, D04-014, D04-017, D04-018, D05-001, D05-016, D05-017, D05-018, D05-020, D05-099, D06-012, D06-014, D06-018, D07-001, D07-021, D07-031, D07-034, D08-010, D08-016, D09-003, D09-005, D10-002, D10-005, D10-008, D10-011, D11-003, D11-019, D12-009, D12-010, D13-003, D13-004, D14-002, D14-003, D14-005, D14-007, D16-001, D18-002, D18-003, D21-002, D23-001, D23-002, D23-003, D23-005, D23-006 |
+| `cat` | 85: D01-001, D01-003, D01-005, D01-007, D01-008, D01-009, D01-010, D01-012, D01-015, D02-002, D02-003, D02-006, D02-010, D02-012, D03-001, D03-002, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-010, D04-011, D04-012, D04-013, D04-014, D04-017, D04-018, D05-001, D05-016, D05-017, D05-018, D05-020, D05-099, D06-012, D06-014, D06-018, D07-001, D07-021, D07-026, D07-031, D07-034, D08-010, D08-016, D08-018, D09-003, D09-005, D10-002, D10-005, D10-008, D10-011, D11-003, D11-019, D12-006, D12-009, D12-010, D13-003, D13-004, D13-006, D14-002, D14-003, D14-005, D14-007, D16-001, D16-006, D16-007, D17-006, D17-009, D17-010, D18-002, D18-003, D18-006, D18-007, D19-003, D19-005, D21-002, D22-001, D22-002, D22-004, D23-001, D23-002, D23-003, D23-005, D23-006 |
 | `chkrootkit` | 1: D23-009 |
 | `chmod` | 2: D04-005, D04-008 |
-| `cp` | 8: D04-017, D06-008, D07-012, D09-004, D10-001, D10-005, D10-009, D10-020 |
+| `cp` | 9: D04-017, D06-008, D07-012, D09-004, D10-001, D10-005, D10-009, D10-020, D22-004 |
 | `crictl` | 2: D18-001, D18-007 |
 | `ctr` | 6: D14-007, D18-001, D18-007, D18-020, D18-021, D18-022 |
-| `cut` | 57: D01-003, D02-004, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-016, D04-017, D04-018, D05-099, D06-008, D07-010, D07-021, D07-025, D07-031, D07-034, D08-005, D09-003, D09-004, D10-002, D10-005, D10-008, D10-009, D10-020, D11-005, D11-006, D11-009, D11-011, D11-013, D11-014, D11-020, D11-021, D12-010, D13-004, D14-007, D16-005, D16-007, D17-002, D17-008, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D18-021, D18-022, D19-005, D20-001, D22-001, D23-003, D23-004 |
-| `date` | 19: D01-014, D02-001, D02-010, D03-001, D04-004, D05-001, D05-013, D05-099, D07-021, D10-001, D10-002, D10-005, D10-007, D10-008, D11-013, D11-019, D12-010, D13-004, D18-002 |
+| `cut` | 57: D01-003, D02-004, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-016, D04-017, D04-018, D05-099, D06-008, D07-010, D07-021, D07-025, D07-031, D07-034, D08-005, D09-003, D09-004, D10-002, D10-005, D10-008, D10-009, D10-020, D11-005, D11-006, D11-009, D11-011, D11-013, D11-014, D11-020, D11-021, D12-010, D13-004, D14-007, D16-005, D16-007, D17-002, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D18-021, D18-022, D19-005, D20-001, D22-001, D22-004, D23-003, D23-004 |
+| `date` | 21: D01-014, D02-001, D02-010, D03-001, D04-004, D05-001, D05-013, D05-099, D07-021, D07-026, D10-001, D10-002, D10-005, D10-007, D10-008, D10-011, D11-013, D11-019, D12-010, D13-004, D18-002 |
 | `dd` | 7: D03-011, D03-020, D04-017, D08-010, D11-019, D14-002, D14-003 |
 | `debugfs` | 1: D11-021 |
 | `df` | 15: D03-001, D03-010, D03-020, D04-008, D04-016, D04-018, D05-001, D11-002, D11-005, D11-021, D14-007, D18-002, D18-020, D18-021, D18-022 |
@@ -509,22 +511,22 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `e2image` | 1: D11-021 |
 | `env` | 1: D01-005 |
 | `fdisk` | 1: D11-004 |
-| `file` | 17: D02-004, D03-020, D04-017, D04-018, D07-010, D07-032, D10-001, D10-009, D10-020, D11-019, D12-006, D12-009, D12-010, D14-002, D14-007, D16-001, D17-008 |
+| `file` | 18: D02-004, D03-020, D04-017, D04-018, D07-010, D07-032, D10-001, D10-009, D10-020, D11-019, D12-006, D12-009, D12-010, D14-002, D14-007, D16-001, D17-008, D22-004 |
 | `find` | 28: D02-004, D02-012, D07-032, D08-010, D08-018, D10-008, D10-009, D10-011, D11-009, D11-011, D11-013, D11-014, D12-006, D12-009, D13-003, D13-004, D13-006, D14-002, D14-005, D14-007, D16-002, D16-004, D16-007, D17-005, D17-008, D18-005, D23-005, D23-008 |
 | `findmnt` | 2: D11-002, D11-003 |
 | `free` | 12: D01-009, D03-001, D03-010, D03-020, D04-008, D04-016, D05-001, D11-021, D14-007, D18-020, D18-021, D18-022 |
 | `getcap` | 1: D11-009 |
 | `getfacl` | 1: D11-010 |
 | `getfattr` | 2: D11-010, D17-008 |
-| `head` | 42: D01-005, D01-008, D01-014, D02-004, D02-010, D02-011, D02-012, D04-015, D04-016, D04-018, D05-009, D05-017, D06-012, D06-018, D07-002, D07-021, D07-025, D08-010, D08-018, D09-004, D10-005, D10-008, D11-003, D11-009, D12-005, D12-009, D14-002, D14-003, D14-005, D14-007, D15-003, D16-004, D16-007, D17-008, D18-001, D18-005, D21-002, D22-003, D23-001, D23-003, D23-005, D23-006 |
+| `head` | 43: D01-005, D01-008, D01-014, D02-004, D02-010, D02-011, D02-012, D04-015, D04-016, D04-018, D05-009, D05-017, D06-012, D06-018, D07-002, D07-021, D07-025, D08-010, D08-018, D09-004, D10-005, D10-008, D11-003, D11-009, D12-005, D12-009, D14-002, D14-003, D14-005, D14-007, D15-003, D16-004, D16-007, D17-008, D18-001, D18-005, D21-002, D22-003, D22-004, D23-001, D23-003, D23-005, D23-006 |
 | `hwclock` | 3: D02-006, D02-010, D02-012 |
-| `id` | 28: D01-015, D02-010, D07-031, D07-032, D07-034, D08-005, D08-008, D10-005, D11-019, D12-009, D14-006, D15-004, D16-001, D16-002, D16-003, D16-004, D16-006, D16-007, D17-002, D17-005, D17-006, D17-008, D17-009, D17-010, D18-001, D18-002, D18-003, D18-006 |
+| `id` | 29: D01-015, D02-010, D07-026, D07-031, D07-032, D07-034, D08-005, D08-008, D10-005, D11-019, D12-009, D14-006, D15-004, D16-001, D16-002, D16-003, D16-004, D16-006, D16-007, D17-002, D17-005, D17-006, D17-008, D17-009, D17-010, D18-001, D18-002, D18-003, D18-006 |
 | `ip` | 8: D05-006, D05-007, D05-008, D05-009, D06-008, D06-018, D12-010, D18-003 |
 | `ipset` | 1: D06-004 |
 | `jq` | 1: D18-002 |
 | `kubectl` | 2: D19-001, D19-005 |
 | `lastlog2` | 1: D07-013 |
-| `ls` | 47: D01-005, D01-013, D01-014, D02-012, D03-001, D03-002, D04-004, D04-009, D04-012, D04-014, D04-017, D06-012, D06-017, D07-014, D07-021, D07-025, D07-031, D07-032, D07-034, D08-010, D09-004, D10-001, D10-008, D10-009, D10-011, D10-020, D11-006, D11-010, D11-018, D11-019, D12-010, D13-006, D14-002, D14-003, D14-007, D16-005, D17-001, D17-005, D18-002, D18-003, D18-006, D18-007, D18-022, D21-002, D23-001, D23-002, D23-008 |
+| `ls` | 48: D01-005, D01-013, D01-014, D02-012, D03-001, D03-002, D04-004, D04-009, D04-012, D04-014, D04-017, D06-012, D06-017, D07-014, D07-021, D07-025, D07-031, D07-032, D07-034, D08-010, D09-004, D10-001, D10-008, D10-009, D10-011, D10-020, D11-006, D11-010, D11-018, D11-019, D12-010, D13-006, D14-002, D14-003, D14-007, D16-005, D17-001, D17-005, D18-002, D18-003, D18-006, D18-007, D18-022, D21-002, D22-004, D23-001, D23-002, D23-008 |
 | `lsattr` | 1: D08-017 |
 | `lsblk` | 1: D01-011 |
 | `lsipc` | 1: D04-014 |
@@ -533,36 +535,36 @@ All tools are statically linked and verified against the signed `SHA256SUMS` bef
 | `lsns` | 1: D04-009 |
 | `lsof` | 1: D04-006 |
 | `md5sum` | 2: D10-020, D17-008 |
-| `mkdir` | 36: D02-012, D03-020, D04-004, D04-017, D05-013, D07-021, D07-031, D08-005, D08-018, D09-004, D10-001, D10-005, D10-008, D10-009, D10-011, D10-020, D11-012, D11-018, D13-006, D14-002, D14-004, D14-005, D14-007, D16-005, D17-002, D17-011, D18-002, D18-003, D18-006, D18-007, D18-008, D18-022, D19-005, D20-001, D22-001, D22-003 |
+| `mkdir` | 38: D02-012, D03-020, D04-004, D04-017, D05-013, D07-021, D07-026, D07-031, D08-005, D08-018, D09-004, D10-001, D10-005, D10-008, D10-009, D10-011, D10-020, D11-012, D11-018, D13-006, D14-002, D14-004, D14-005, D14-007, D16-005, D17-002, D17-011, D18-002, D18-003, D18-006, D18-007, D18-008, D18-022, D19-005, D20-001, D22-001, D22-003, D22-004 |
 | `nft` | 3: D06-002, D06-003, D18-003 |
 | `nsenter` | 1: D18-003 |
 | `pgrep` | 1: D05-013 |
 | `pkill` | 1: D05-013 |
-| `printf` | 135: D01-003, D01-004, D01-005, D01-007, D01-014, D02-001, D02-005, D02-007, D02-008, D02-010, D02-011, D02-012, D03-001, D03-010, D03-011, D03-020, D03-022, D04-004, D04-005, D04-008, D04-010, D04-016, D04-017, D04-018, D05-010, D05-012, D05-013, D05-015, D05-018, D06-005, D06-006, D06-008, D06-012, D06-014, D06-017, D07-001, D07-002, D07-010, D07-012, D07-014, D07-021, D07-023, D07-025, D07-031, D07-032, D07-033, D07-034, D08-002, D08-003, D08-005, D08-008, D08-017, D08-018, D09-001, D09-002, D09-003, D09-004, D09-005, D09-006, D09-007, D10-001, D10-002, D10-005, D10-007, D10-008, D10-009, D10-011, D10-020, D11-003, D11-005, D11-006, D11-008, D11-009, D11-010, D11-011, D11-013, D11-014, D11-016, D11-017, D11-018, D11-019, D11-020, D11-021, D12-003, D12-005, D12-006, D12-008, D12-009, D12-010, D13-002, D13-003, D13-004, D14-002, D14-005, D14-006, D14-007, D15-003, D15-004, D16-001, D16-002, D16-003, D16-004, D16-005, D16-006, D16-007, D17-001, D17-002, D17-003, D17-004, D17-005, D17-006, D17-008, D17-009, D17-010, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D18-021, D18-022, D19-004, D19-005, D20-001, D21-002, D22-001, D22-003, D23-003, D23-005, D23-006, D23-007, D23-008 |
-| `ps` | 19: D02-012, D04-001, D04-002, D04-003, D07-001, D07-021, D14-007, D16-003, D16-006, D17-001, D18-002, D18-003, D18-006, D18-007, D18-020, D18-022, D19-001, D22-001, D23-006 |
-| `readlink` | 23: D01-003, D01-012, D01-015, D02-003, D02-004, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-011, D04-016, D04-017, D04-018, D09-004, D09-005, D11-003, D11-019, D12-009, D16-001, D18-003, D23-005 |
+| `printf` | 149: D01-003, D01-004, D01-005, D01-007, D01-014, D02-001, D02-005, D02-007, D02-008, D02-010, D02-011, D02-012, D03-001, D03-010, D03-011, D03-020, D03-022, D04-004, D04-005, D04-008, D04-010, D04-016, D04-017, D04-018, D05-010, D05-012, D05-013, D05-015, D05-018, D06-005, D06-006, D06-008, D06-012, D06-014, D06-017, D07-001, D07-002, D07-010, D07-011, D07-012, D07-014, D07-021, D07-023, D07-025, D07-026, D07-031, D07-032, D07-033, D07-034, D07-035, D08-002, D08-003, D08-005, D08-008, D08-017, D08-018, D09-001, D09-002, D09-003, D09-004, D09-005, D09-006, D09-007, D10-001, D10-002, D10-003, D10-005, D10-007, D10-008, D10-009, D10-011, D10-020, D11-003, D11-005, D11-006, D11-008, D11-009, D11-010, D11-011, D11-012, D11-013, D11-014, D11-016, D11-017, D11-018, D11-019, D11-020, D11-021, D12-001, D12-002, D12-003, D12-004, D12-005, D12-006, D12-008, D12-009, D12-010, D13-002, D13-003, D13-004, D14-002, D14-005, D14-006, D14-007, D15-003, D15-004, D16-001, D16-002, D16-003, D16-004, D16-005, D16-006, D16-007, D17-001, D17-002, D17-003, D17-004, D17-005, D17-006, D17-007, D17-008, D17-009, D17-010, D18-001, D18-002, D18-003, D18-005, D18-006, D18-007, D18-008, D18-020, D18-021, D18-022, D19-003, D19-004, D19-005, D20-001, D20-002, D21-001, D21-002, D22-001, D22-002, D22-003, D22-004, D23-003, D23-005, D23-006, D23-007, D23-008 |
+| `ps` | 20: D02-012, D04-001, D04-002, D04-003, D07-001, D07-021, D07-026, D14-007, D16-003, D16-006, D17-001, D18-002, D18-003, D18-006, D18-007, D18-020, D18-022, D19-001, D22-001, D23-006 |
+| `readlink` | 24: D01-003, D01-012, D01-015, D02-003, D02-004, D03-010, D03-011, D04-004, D04-005, D04-007, D04-008, D04-011, D04-016, D04-017, D04-018, D09-004, D09-005, D11-003, D11-019, D12-009, D16-001, D18-003, D22-004, D23-005 |
 | `runc` | 1: D18-001 |
 | `setsid` | 1: D05-001 |
 | `sfdisk` | 1: D11-004 |
 | `sha256sum` | 22: D01-003, D01-013, D02-003, D02-004, D04-004, D04-005, D04-008, D04-016, D04-017, D04-018, D05-099, D07-025, D09-004, D10-008, D10-009, D11-011, D11-014, D13-004, D13-006, D17-008, D23-003, D23-004 |
-| `sort` | 34: D01-014, D02-004, D02-012, D04-017, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D10-001, D10-009, D10-011, D11-003, D11-009, D11-013, D11-014, D12-010, D13-003, D13-004, D14-002, D14-003, D14-004, D14-005, D14-007, D18-002, D18-003, D18-005, D18-021, D18-022, D23-004, D23-006, D23-007, D23-008 |
-| `split` | 10: D04-017, D07-010, D07-021, D08-017, D10-002, D10-020, D11-019, D12-009, D12-010, D23-007 |
+| `sort` | 35: D01-014, D02-004, D02-012, D04-017, D07-025, D07-026, D07-031, D07-032, D08-010, D09-003, D09-004, D10-001, D10-009, D10-011, D11-003, D11-009, D11-013, D11-014, D12-010, D13-003, D13-004, D14-002, D14-003, D14-004, D14-005, D14-007, D18-002, D18-003, D18-005, D18-021, D18-022, D23-004, D23-006, D23-007, D23-008 |
+| `split` | 13: D04-017, D07-010, D07-021, D07-026, D08-017, D10-002, D10-020, D11-019, D12-009, D12-010, D17-008, D22-004, D23-007 |
 | `sqlite3` | 3: D06-008, D07-012, D10-005 |
 | `ss` | 5: D05-002, D05-003, D09-005, D18-003, D23-007 |
-| `stat` | 36: D01-014, D03-011, D03-020, D04-001, D04-003, D04-004, D04-005, D04-008, D04-016, D04-017, D04-018, D05-099, D07-021, D07-025, D08-010, D09-004, D10-008, D10-009, D10-011, D11-011, D11-012, D11-014, D11-019, D12-006, D12-009, D12-010, D13-003, D13-004, D16-001, D17-001, D17-002, D17-003, D17-004, D17-008, D17-011, D18-005 |
+| `stat` | 38: D01-014, D03-011, D03-020, D04-001, D04-003, D04-004, D04-005, D04-008, D04-016, D04-017, D04-018, D05-099, D07-021, D07-025, D07-026, D08-010, D09-004, D10-008, D10-009, D10-011, D11-011, D11-012, D11-014, D11-019, D12-006, D12-009, D12-010, D13-003, D13-004, D16-001, D17-001, D17-002, D17-003, D17-004, D17-008, D17-011, D18-005, D22-004 |
 | `sysctl` | 2: D05-020, D06-010 |
 | `tail` | 15: D01-014, D04-004, D05-013, D08-002, D09-005, D10-011, D11-003, D12-010, D14-002, D14-003, D14-005, D14-007, D18-003, D23-006, D23-010 |
 | `tcpdump` | 1: D05-001 |
 | `test` | 2: D08-010, D18-002 |
-| `timeout` | 1: D05-001 |
-| `tr` | 66: D01-003, D01-005, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-010, D04-011, D04-016, D04-017, D04-018, D05-013, D06-008, D07-001, D07-010, D07-021, D07-025, D07-031, D07-032, D08-010, D09-003, D09-004, D09-005, D10-005, D10-008, D10-009, D11-005, D11-006, D11-013, D11-019, D11-020, D11-021, D12-003, D12-008, D12-009, D12-010, D14-002, D14-007, D16-001, D16-005, D17-001, D17-002, D17-003, D17-004, D17-008, D18-002, D18-003, D18-005, D18-007, D18-008, D18-020, D18-021, D18-022, D19-005, D20-001, D22-001, D22-003, D23-001, D23-004, D23-005, D23-006, D23-007, D23-008 |
+| `timeout` | 2: D05-001, D18-001 |
+| `tr` | 67: D01-003, D01-005, D03-001, D03-010, D03-011, D03-020, D04-004, D04-005, D04-008, D04-010, D04-011, D04-016, D04-017, D04-018, D05-013, D06-008, D07-001, D07-010, D07-021, D07-025, D07-026, D07-031, D07-032, D08-010, D09-003, D09-004, D09-005, D10-005, D10-008, D10-009, D11-005, D11-006, D11-013, D11-019, D11-020, D11-021, D12-003, D12-008, D12-009, D12-010, D14-002, D14-007, D16-001, D16-005, D17-001, D17-002, D17-003, D17-004, D17-008, D18-002, D18-003, D18-005, D18-007, D18-008, D18-020, D18-021, D18-022, D19-005, D20-001, D22-001, D22-003, D23-001, D23-004, D23-005, D23-006, D23-007, D23-008 |
 | `tune2fs` | 1: D11-005 |
 | `uname` | 3: D01-001, D10-011, D23-003 |
 | `uniq` | 1: D08-010 |
 | `uptime` | 1: D02-002 |
 | `vmstat` | 1: D01-009 |
-| `wc` | 12: D02-012, D04-005, D04-008, D04-012, D07-010, D10-008, D11-019, D11-020, D12-009, D13-003, D13-004, D23-004 |
-| `xargs` | 2: D07-032, D11-009 |
+| `wc` | 13: D02-012, D04-005, D04-008, D04-012, D07-010, D10-008, D11-019, D11-020, D12-009, D13-003, D13-004, D17-008, D23-004 |
+| `xargs` | 3: D07-032, D11-009, D17-008 |
 | `xtables-legacy-multi` | 2: D06-001, D18-003 |
 | `xtables-nft-multi` | 2: D06-002, D18-003 |
 
@@ -578,7 +580,7 @@ Only when present on the examined system. They are not trusted: every use is log
 | `a` | D16-001 |
 | `aa-status` | D06-014 |
 | `adjtimex` | D02-012 |
-| `apk` | D02-011, D02-012, D10-011, D10-020 |
+| `apk` | D02-011, D02-012, D10-011, D10-020, D22-004 |
 | `apt` | D10-001 |
 | `apt-get` | D10-011 |
 | `arcstat` | D11-008 |
@@ -601,7 +603,7 @@ Only when present on the examined system. They are not trusted: every use is log
 | `dnf5` | D10-005 |
 | `docker` | D14-007, D18-002, D18-020, D18-021, D18-022 |
 | `dpkg` | D10-020 |
-| `dpkg-query` | D02-011, D02-012 |
+| `dpkg-query` | D02-011, D02-012, D22-004 |
 | `exe` | D04-011 |
 | `exportfs` | D05-018 |
 | `fail2ban-client` | D06-008 |
@@ -615,7 +617,7 @@ Only when present on the examined system. They are not trusted: every use is log
 | `initctl` | D09-006 |
 | `ipvsadm` | D19-004 |
 | `iscsiadm` | D11-008 |
-| `journalctl` | D02-010, D05-013, D07-021, D11-019, D12-003, D12-010, D19-004 |
+| `journalctl` | D02-010, D05-013, D07-021, D07-026, D11-019, D12-003, D12-010, D19-004 |
 | `k3s` | D19-001 |
 | `kubectl` | D19-005 |
 | `kubelet` | D19-001 |
@@ -641,12 +643,13 @@ Only when present on the examined system. They are not trusted: every use is log
 | `nix-env` | D10-001 |
 | `nix-store` | D10-001 |
 | `nmcli` | D05-015 |
+| `no` | D10-011 |
 | `nscd` | D05-013 |
 | `ntpq` | D02-008 |
 | `ntpstat` | D02-008 |
 | `opkg` | D10-001 |
 | `osqueryi` | D22-003 |
-| `pacman` | D10-001, D10-011, D10-020 |
+| `pacman` | D10-001, D10-011, D10-020, D22-004 |
 | `pct` | D20-001 |
 | `php` | D13-002 |
 | `podman` | D14-007, D18-001, D18-006, D18-007, D18-020, D18-021, D18-022 |
@@ -657,7 +660,7 @@ Only when present on the examined system. They are not trusted: every use is log
 | `readelf` | D04-018 |
 | `repquota` | D11-008 |
 | `resolvectl` | D05-012, D05-013 |
-| `rpm` | D01-014, D02-011, D02-012, D04-017, D09-004, D10-001, D10-007, D10-009, D10-020 |
+| `rpm` | D01-014, D02-011, D02-012, D04-017, D09-004, D10-001, D10-007, D10-009, D10-020, D22-004 |
 | `runlevel` | D09-007 |
 | `semodule` | D06-012 |
 | `service` | D09-006 |

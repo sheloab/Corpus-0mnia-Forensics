@@ -78,7 +78,7 @@ time_thirdparty() {
   echo; echo "== installed packages"
   has dpkg-query && srv dpkg-query -W -f '${Package} ${Version}\n' 2>/dev/null | grep -aiE "$pat"
   has rpm && srv rpm -qa 2>/dev/null | grep -aiE "$pat"
-  has apk && srv apk info -v 2>/dev/null | grep -aiE "$pat"
+  has apk && pkgq apk info -v 2>/dev/null | grep -aiE "$pat"
   echo; echo "== cron / timers / init scripts that set the clock"
   grep -aHiE 'ntpdate|rdate|sntp|chronyc|hwclock|timedatectl|htpdate|ptp|sntp' /etc/crontab /etc/cron.d/* /etc/cron.hourly/* /etc/cron.daily/* /var/spool/cron/* /var/spool/cron/crontabs/* /etc/rc.local /etc/init.d/* 2>/dev/null | head -n 300
   echo; echo "== kernel clock source and hypervisor time sync"
